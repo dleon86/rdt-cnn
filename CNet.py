@@ -1,5 +1,5 @@
 import torch.nn as nn
-class AlexNet(nn.Module):
+class CNet(nn.Module):
     """
     Neural network model consisting of layers propsed by AlexNet paper.
     """
