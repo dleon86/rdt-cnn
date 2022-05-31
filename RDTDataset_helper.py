@@ -73,7 +73,7 @@ class RDTDataset(Dataset):
         image = Image.open(str(self.img_dir.iloc[idx, 0])).convert('RGB')  #[idx])
         # image = Image.open(list(self.img_dir.values.squeeze().astype(str))).convert('RGB')  #[idx])
         # image = read_image(self.img_dir[idx])   #[idx, 0])
-        label = str(self.img_labels.iloc[idx, 0])   #[idx, 1]
+        label = (self.img_labels.iloc[idx, 0])   #[idx, 1]
         if self.transform:
             image = self.transform(image)
         # if self.target_transform:

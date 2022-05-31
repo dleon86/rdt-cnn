@@ -19,7 +19,7 @@ from csv import reader
 from CNet import CNet #as AlexNet
 from RDTDataset_helper import RDTDataset
 from Plot_helper import show_batch, show_images
-from transform_helper import TF, invTF
+# from transform_helper import TF, invTF
 
 # clear gpu cache
 torch.cuda.empty_cache()
@@ -42,29 +42,45 @@ dfq.loc[dfq['rdt_id']=='.214', 'rdt_id'] = "214"
 invset = ['false']
 dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
 
+# mute this if you want to do subset (samp)
+dfq = dfq[['dilution', 'photo_uid']]
+dfq['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
+dfq['photo_uid'] = dfq['loc'] + dfq['photo_uid']
+dfq = dfq.drop(['loc'], axis=1)
+dfq['dilution'] = dfq['dilution'].values
+dfq.to_csv('.\\dfq_labels.csv', columns=['dilution'], index=False, header=None)
+dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
+
 # separate subset of data for figuring out dataloader
-dfq_samp = dfq.iloc[:256]
-dfq_samp = dfq_samp[['dilution', 'photo_uid']]
-dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
-dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
-dfq_samp = dfq_samp.drop(['loc'], axis=1)
-dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
-dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
-dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
+# dfq_samp = dfq.iloc[:256]
+#
+# rind = np.random.randint(0, 2000, 512)
+#
+# dfq_samp = dfq.iloc[rind]
+# dfq_samp = dfq_samp[['dilution', 'photo_uid']]
+# dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
+# dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
+# dfq_samp = dfq_samp.drop(['loc'], axis=1)
+# dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
+# dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
+# dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
+
+
 # #%%
 # define model parameters
-NUM_EPOCHS = 1 #90  # original paper
-BATCH_SIZE = 2**6 #
+NUM_EPOCHS = 25 #90  # original paper
+BATCH_SIZE = 2**4 #
 TEST_BATCH_SIZE = BATCH_SIZE #128
 DROPOUT = 0.5
 MOMENTUM = 0.95
 LR_DECAY = 0.5
 LR_INIT = 0.001
-IMAGE_DIM = (200, 800)#(4032, 3024)  #227  # pixels
 NUM_CLASSES = 11  # 11 Dilutions including invalid
 DEVICE_IDS = [0]  # GPUs to use
 train_loss, cv_loss, accuracy_list = [], [], []
 VAL_INTERVAL = 1
+
+IMAGE_DIM = (350, 1500)#(4032, 3024)  #227  # pixels
 
 # labels_map = {
 #     0: "Negative",
@@ -99,48 +115,31 @@ labels_map = dict([
 # modify this to point to your data directory
 INPUT_ROOT_DIR = '.\\'
 TRAIN_IMG_DIR = 'data\\qwork'
-# IMG_DIR = 'data/'
-# TRAIN_IMG_DIR = 'data/2022-05-uw-quidel-covid-2021'
-# TEST_IMG_DIR = TRAIN_IMG_DIR  # 'test'
 OUTPUT_DIR = 'E:\\GradSchool\\AMATH563\\Project\\CNet_data_out'
 LOG_DIR = OUTPUT_DIR + '\\tblogs'  # tensorboard logs
 CHECKPOINT_DIR = OUTPUT_DIR + '\\models'  # model checkpoints
+# IMG_DIR = 'data/'
+# TRAIN_IMG_DIR = 'data/2022-05-uw-quidel-covid-2021'
+# TEST_IMG_DIR = TRAIN_IMG_DIR  # 'test'
 
 # make checkpoint path directory
 os.makedirs(CHECKPOINT_DIR, exist_ok=True)
 
 # #%%
-# print the seed value
-seed = torch.initial_seed()
-print('Used seed : {}'.format(seed))
+# # print the seed value
+# seed = torch.initial_seed()
+# print('Used seed : {}'.format(seed))
 
 tbwriter = SummaryWriter(log_dir=LOG_DIR)
 print('TensorboardX summary writer created')
 
 # create model
-model = CNet().to(device)
+model = CNet(num_classes=NUM_CLASSES).to(device)
+
 # train on multiple GPUs
 model = torch.nn.parallel.DataParallel(model, device_ids=DEVICE_IDS)
 print(model)
 print('CNN created')
-# #%%
-#
-# def show_images(x, nmax=64):
-#     fig, ax = plt.subplots(figsize=(8, 8))
-#     ax.set_xticks([]); ax.set_yticks([])
-#     images = torch.FloatTensor([transforms.ToPILImage()(x_) for x_ in x])
-#     # print((x.detach()[:nmax]))
-#     print((images.shape))
-#     # ax.imshow(make_grid((images.detach()[:nmax]), nrow=8).permute(1, 2, 0))
-#     ax.imshow(make_grid((images.detach()[:nmax]), nrow=8).permute(1, 2, 0))
-#
-# def show_batch(dl, nmax=64):
-#     for images,labels in dl:
-#     # for i, (images,labels) in enumerate(dl):
-#         # show_images(images[0][i], nmax)
-#         # print((images).shape)
-#         show_images(images, nmax)
-#         break
 
 
 # #%%
@@ -153,24 +152,25 @@ print('CNN created')
 #     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),  #(mean=[0.5, 0.5, 0.5], std=[0.25, 0.25, 0.25])
 # ]))
 
-# trform = transforms.Compose([
-#     # transforms.ToPILImage(),
-#     # transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
-#     transforms.CenterCrop(IMAGE_DIM),
-#     #  transforms.RandomHorizontalFlip(),
-#     transforms.Resize(IMAGE_DIM),
-#     transforms.ToTensor(),
-#     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-#                             ])
-#
-# invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
-#                             transforms.ToPILImage()
-#                             ])
+trform = transforms.Compose([
+    # transforms.ToPILImage(),
+    # transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
+    transforms.CenterCrop(IMAGE_DIM),
+    #  transforms.RandomHorizontalFlip(),
+    transforms.Resize(IMAGE_DIM),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+                            ])
+
+invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
+                            transforms.ToPILImage()
+                            ])
 
 # #%%
 
-trform = TF
-invTF  = invTF
+# uncomment when set up helper function
+# trform = TF
+# invTF  = invTF
 
 dataset = RDTDataset(annotations_file='dfq_samp_labels.csv', img_dir='dfq_samp_impath.csv', transform=trform)
 
@@ -182,13 +182,18 @@ dataloader = data.DataLoader(
                             shuffle=True,
                             pin_memory=True,
                             num_workers=3,
-                            drop_last=True,
+                            drop_last=False,   #True,
                             batch_size=BATCH_SIZE
                             )
 print('Dataloader created')
 
+# make test dataset
+# test_dataloader = data.SubsetRandomSampler()
+
 ## %%
-show_batch(dataloader, nmax=8)
+itf = False
+show_batch(dataloader, nmax=10)
+show_batch(dataloader, nmax=10, iTF=itf)
 # %%
 # Display image and label.
 train_features, train_labels = next(iter(dataloader))
@@ -212,8 +217,8 @@ print(f"Label: {label}")
 #     figure.add_subplot(rows, cols, i)
 #     plt.title(labels_map[label])
 #     plt.axis("off")
-#     plt.imshow(img.squeeze(), cmap="gray")
 # plt.show()
+#     plt.imshow(img.squeeze(), cmap="gray")
 
 # Display image and label.
 train_features, train_labels = next(iter(dataloader))
@@ -463,7 +468,7 @@ testdataloader = data.DataLoader(
     testdataset,
     shuffle=True,
     pin_memory=True,
-    num_workers=8,
+    num_workers=3,
     drop_last=True,
     batch_size=TEST_BATCH_SIZE)
 
