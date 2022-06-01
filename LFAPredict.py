@@ -3,6 +3,7 @@ import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
 from torch.utils.data.sampler import SubsetRandomSampler
+import torchvision.transforms.functional as TF
 import os
 from PIL import Image
 from torchvision.utils import make_grid, save_image
@@ -20,14 +21,15 @@ from CNet import CNet #as AlexNet
 from RDTDataset_helper import RDTDataset
 from Plot_helper import show_batch, show_images
 # from transform_helper import TF, invTF
+from torchinfo import summary
 
-# clear gpu cache
-torch.cuda.empty_cache()
 
 # define pytorch device - useful for device-agnostic execution
 device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
+torch.cuda.empty_cache()  # clear gpu cache
+# device = torch.device('cpu')
 
-title = '/RDTCNN_Quidel_01'
+title = 'RDTCNN_Quidel_01'
 # #%% Loading data
 df = pd.read_csv('data\\2022-05-uw-photos-metadata.csv')  #, sep=',')
 set = ['uw-quidel-covid-2021']
@@ -41,76 +43,47 @@ dfq.loc[dfq['rdt_id']=='.214', 'rdt_id'] = "214"
 # set the invalid dilution value to 11
 invset = ['false']
 dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
-
-# mute this if you want to do subset (samp)
-dfq = dfq[['dilution', 'photo_uid']]
-dfq['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
-dfq['photo_uid'] = dfq['loc'] + dfq['photo_uid']
-dfq = dfq.drop(['loc'], axis=1)
-dfq['dilution'] = dfq['dilution'].values
-dfq.to_csv('.\\dfq_labels.csv', columns=['dilution'], index=False, header=None)
-dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
+#
+# # mute this if you want to do subset (samp)
+# dfq = dfq[['dilution', 'photo_uid']]
+# dfq['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
+# dfq['photo_uid'] = dfq['loc'] + dfq['photo_uid']
+# dfq = dfq.drop(['loc'], axis=1)
+# dfq['dilution'] = dfq['dilution'].values
+# dfq.to_csv('.\\dfq_labels.csv', columns=['dilution'], index=False, header=None)
+# dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
 
 # separate subset of data for figuring out dataloader
-# dfq_samp = dfq.iloc[:256]
-#
-# rind = np.random.randint(0, 2000, 512)
-#
-# dfq_samp = dfq.iloc[rind]
-# dfq_samp = dfq_samp[['dilution', 'photo_uid']]
-# dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
-# dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
-# dfq_samp = dfq_samp.drop(['loc'], axis=1)
-# dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
-# dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
-# dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
+dfq_samp = dfq.iloc[:256]
+
+rind = np.random.randint(0, 2000, 512)
+
+# # mute this if you want to do full set (above)
+dfq_samp = dfq.iloc[rind]
+dfq_samp = dfq_samp[['dilution', 'photo_uid']]
+dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
+dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
+dfq_samp = dfq_samp.drop(['loc'], axis=1)
+dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
+dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
+dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
 
 
 # #%%
 # define model parameters
-NUM_EPOCHS = 25 #90  # original paper
+NUM_EPOCHS = 1 #90  # original paper
 BATCH_SIZE = 2**4 #
 TEST_BATCH_SIZE = BATCH_SIZE #128
 DROPOUT = 0.5
 MOMENTUM = 0.95
 LR_DECAY = 0.5
 LR_INIT = 0.001
-NUM_CLASSES = 11  # 11 Dilutions including invalid
+NUM_CLASSES = 12  # 12 Dilutions including null & invalid
 DEVICE_IDS = [0]  # GPUs to use
 train_loss, cv_loss, accuracy_list = [], [], []
 VAL_INTERVAL = 1
 
-IMAGE_DIM = (350, 1500)#(4032, 3024)  #227  # pixels
-
-# labels_map = {
-#     0: "Negative",
-#     1: "1",
-#     2: "2",
-#     3: "3",
-#     4: "4",
-#     5: "5",
-#     6: "6",
-#     7: "7",
-#     8: "8",
-#     9: "9",
-#     10: "10",
-#     11: "Invalid"
-# }
-
-labels_map = dict([
-                    ('negative', 0),
-                    ('10.00 ng/mL', 1),
-                    ('5.00 ng/mL', 2),
-                    ('2.50 ng/mL', 3),
-                    ('1.25 ng/mL', 4),
-                    ('0.625 ng/mL', 5),
-                    ('0.3125 ng/mL', 6),
-                    ('0.1563 ng/mL', 7),
-                    ('0.0781 ng/mL', 8),
-                    ('0.0391 ng/mL', 9),
-                    ('0.0195 ng/mL', 10),
-                    ('invalid', 11)
-                   ])
+IMAGE_DIM = (350, 1500) #(4032, 3024)  #227  # pixels
 
 # modify this to point to your data directory
 INPUT_ROOT_DIR = '.\\'
@@ -134,7 +107,7 @@ tbwriter = SummaryWriter(log_dir=LOG_DIR)
 print('TensorboardX summary writer created')
 
 # create model
-model = CNet(num_classes=NUM_CLASSES).to(device)
+model = CNet(num_classes=NUM_CLASSES, im_dim=IMAGE_DIM).to(device)
 
 # train on multiple GPUs
 model = torch.nn.parallel.DataParallel(model, device_ids=DEVICE_IDS)
@@ -142,25 +115,21 @@ print(model)
 print('CNN created')
 
 
-# #%%
-# # create dataset and data loader
-# dataset = datasets.ImageFolder(TRAIN_IMG_DIR, transforms.Compose([
-#     transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),  #
-#     transforms.CenterCrop(IMAGE_DIM),
-#     transforms.RandomHorizontalFlip(),  #
-#     transforms.ToTensor(),
-#     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),  #(mean=[0.5, 0.5, 0.5], std=[0.25, 0.25, 0.25])
-# ]))
-
 trform = transforms.Compose([
     # transforms.ToPILImage(),
     # transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
     transforms.CenterCrop(IMAGE_DIM),
     #  transforms.RandomHorizontalFlip(),
-    transforms.Resize(IMAGE_DIM),
+    # transforms.Resize(IMAGE_DIM),
     transforms.ToTensor(),
     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
                             ])
+
+# # other transforms to consider
+# TF.adjust_brightnes()
+# TF.adjust_contrast()
+# TF.autocontrast()
+
 
 invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
                             transforms.ToPILImage()
@@ -172,6 +141,7 @@ invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], 
 # trform = TF
 # invTF  = invTF
 
+# dataset = RDTDataset(annotations_file='dfq_labels.csv', img_dir='dfq_impath.csv', transform=trform)
 dataset = RDTDataset(annotations_file='dfq_samp_labels.csv', img_dir='dfq_samp_impath.csv', transform=trform)
 
 # #%%
@@ -189,63 +159,34 @@ print('Dataloader created')
 
 # make test dataset
 # test_dataloader = data.SubsetRandomSampler()
+#
 
 ## %%
-itf = False
-show_batch(dataloader, nmax=10)
-show_batch(dataloader, nmax=10, iTF=itf)
-# %%
-# Display image and label.
-train_features, train_labels = next(iter(dataloader))
-print(f"Feature batch shape: {train_features.size()}")
-# print(f"Labels batch shape: {train_labels.size()}")
-print(f"Labels batch shape: {len(train_labels)}")
-img = train_features[0].squeeze()
-label = train_labels[0]
-plt.imshow(invTF(img))  #, cmap="gray")
-plt.show()
-print(f"Label: {label}")
-
-#%%
-
-
-# figure = plt.figure(figsize=(8, 8))
-# cols, rows = 3, 3
-# for i in range(1, cols * rows + 1):
-#     sample_idx = torch.randint(len(dataloader), size=(1,)).item()
-#     img, label = dataloader[sample_idx]
-#     figure.add_subplot(rows, cols, i)
-#     plt.title(labels_map[label])
-#     plt.axis("off")
-# plt.show()
-#     plt.imshow(img.squeeze(), cmap="gray")
-
-# Display image and label.
-train_features, train_labels = next(iter(dataloader))
-print(f"Feature batch shape: {train_features.size()}")
-print(f"Labels batch shape: {len(train_labels)}")
-img = train_features[0].squeeze()
-print(f"Squeezed feature batch shape: {img.size()}")
-label = train_labels[0]
-plt.imshow(invTF(img))  #, cmap="gray")
-plt.show()
-print(f"Label: {label}")
-
-#%%
 # set up for validation set
 idx = list(range(len(dataset)))
 np.random.shuffle(idx)
 # split 20% of training set for validation
 split = int(np.floor(0.2*len(dataset)))
-cv_samp = SubsetRandomSampler(idx[:split])
+cv_samp = SubsetRandomSampler(idx[:int(split/2)])
+test_samp = SubsetRandomSampler(idx[int(split/2):split])
 train_samp = SubsetRandomSampler(idx[split:])
 
 
 # Use Data Loader
 train_loader = torch.utils.data.DataLoader(dataloader.dataset, sampler=train_samp, batch_size=BATCH_SIZE)
 val_loader   = torch.utils.data.DataLoader(dataloader.dataset, sampler=cv_samp, batch_size=BATCH_SIZE)
+test_loader  = torch.utils.data.DataLoader(dataloader.dataset, sampler=test_samp, batch_size=TEST_BATCH_SIZE)
 
 print('Dataloaders created')
+# #
+# # %% Plot some images
+# itf = False
+# imc = False
+# show_batch(train_loader, nmax=10)                   #
+# show_batch(train_loader, nmax=10, iTF=itf)
+# show_batch(train_loader, nmax=10, imC=imc)
+# show_batch(train_loader, nmax=10, iTF=itf, imC=imc)
+# # %%
 
 # create optimizer
 optimizer = optim.SGD(params=model.parameters(), lr=LR_INIT, weight_decay=0.00001 , momentum=MOMENTUM)
@@ -284,6 +225,7 @@ for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
         # model.train()
         Y_pred = model(X)
         # loss = F.cross_entropy(output, classes)
+        # loss = error(torch.argmax(Y_pred, dim=1).float(), Y.float())
         loss = error(Y_pred, Y)
         training_loss += loss.item()  #*Y.size(0)
 
@@ -353,6 +295,7 @@ for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
                 # calculate the loss
                 Yv_pred = model(Xv)
                 # CVloss = F.cross_entropy(output, classes)
+                # CVloss = error(torch.argmax(Yv_pred, dim=1), Yv)
                 CVloss = error(Yv_pred, Yv)
                 cving_loss += CVloss.item()#*classes.size(0)
 
@@ -421,7 +364,7 @@ ax2.legend(fontsize=22)
 for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
     lab.set_fontsize(20)
 fig.suptitle(title, fontsize=24, fontweight='bold')
-plt.savefig('AlexNet_05.png')  #(title+'.png')
+plt.savefig('RDTCNN_Qdl_01.png')  #(title+'.png')
 plt.show()
 #%%
 # Plot loss and accuracy
@@ -429,50 +372,50 @@ plt.show()
 
 fig, (ax1, ax2) = plt.subplots(2, figsize=(16, 12))#, sharex=True)
 
-ax1.plot(np.arange(1, 1251), accuracy_list[:1250], linewidth=2)
+ax1.plot(np.arange(len(accuracy_list)), accuracy_list, linewidth=2)
 ax1.set_ylabel("Validation Accuracy", fontsize=14, fontweight='bold')
 ax1.set_xlabel("Iterations", fontsize=22, fontweight='bold')
-ax2.plot(np.arange(1,27), train_loss[:26], linewidth=2, c='r', label='Training Loss')#(cont)*epochs+1
-ax2.plot(np.arange(1,27), cv_loss[:26], linewidth=2, c='g', label='Validation Loss')
+ax2.plot(np.arange(len(train_loss)), train_loss, linewidth=2, c='r', label='Training Loss')#(cont)*epochs+1
+ax2.plot(np.arange(len(cv_loss)), cv_loss, linewidth=2, c='g', label='Validation Loss')
 ax2.set_ylabel("Training/CV Loss", fontsize=14, fontweight='bold')
 ax2.set_xlabel("Epochs", fontsize=22, fontweight='bold')
 ax2.legend(fontsize=22)
 for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
     lab.set_fontsize(20)
 fig.suptitle(title, fontsize=24, fontweight='bold')
-plt.savefig('AlexNet_05.png')  #(title+'.png')
+plt.savefig('RDTCNN_Qdl_01b.png')  #(title+'.png')
 plt.show()
-#%%
-# create test dataset and test data loader
-testdataset = datasets.ImageFolder(TEST_IMG_DIR, transforms.Compose([
-    transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
-    transforms.CenterCrop(IMAGE_DIM),
-    transforms.RandomHorizontalFlip(),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-]))
-
-TF =transforms.Compose([
-    transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
-    transforms.CenterCrop(IMAGE_DIM),
-    transforms.RandomHorizontalFlip(),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])])
-
-invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),])
-
-# (mean=[0.5, 0.5, 0.5], std=[1, 1, 1])
-# (mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-
-testdataloader = data.DataLoader(
-    testdataset,
-    shuffle=True,
-    pin_memory=True,
-    num_workers=3,
-    drop_last=True,
-    batch_size=TEST_BATCH_SIZE)
-
-test_loader  = torch.utils.data.DataLoader(testdataloader.dataset, batch_size=TEST_BATCH_SIZE, shuffle=True)
+# #%%
+# # create test dataset and test data loader
+# testdataset = datasets.ImageFolder(TEST_IMG_DIR, transforms.Compose([
+#     transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
+#     transforms.CenterCrop(IMAGE_DIM),
+#     transforms.RandomHorizontalFlip(),
+#     transforms.ToTensor(),
+#     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+# ]))
+#
+# TF =transforms.Compose([
+#     transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
+#     transforms.CenterCrop(IMAGE_DIM),
+#     transforms.RandomHorizontalFlip(),
+#     transforms.ToTensor(),
+#     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])])
+#
+# invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),])
+#
+# # (mean=[0.5, 0.5, 0.5], std=[1, 1, 1])
+# # (mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+#
+# testdataloader = data.DataLoader(
+#     testdataset,
+#     shuffle=True,
+#     pin_memory=True,
+#     num_workers=3,
+#     drop_last=True,
+#     batch_size=TEST_BATCH_SIZE)
+#
+# test_loader  = torch.utils.data.DataLoader(testdataloader.dataset, batch_size=TEST_BATCH_SIZE, shuffle=True)
 
 
 #%%
