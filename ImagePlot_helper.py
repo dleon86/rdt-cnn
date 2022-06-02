@@ -22,10 +22,12 @@ def show_images(x, nmax=16, iTF=True, imC=True):
 
         # option for plotting uint8 or float
         if imC == True:
-            ax[i].imshow((TF.autocontrast(image) * 255).permute(1, 2, 0).numpy().astype(np.uint8))
+            # ax[i].imshow((TF.autocontrast(image) * 255).permute(1, 2, 0).numpy().astype(np.uint8))
+            ax[i].imshow((image * 255).permute(1, 2, 0).numpy().astype(np.uint8))
             tit2 = '\n unit8 value'
         else:
-            ax[i].imshow((TF.autocontrast(image).permute(1, 2, 0)))
+            # ax[i].imshow((TF.autocontrast(image).permute(1, 2, 0)))
+            ax[i].imshow((image.permute(1, 2, 0)))
             tit2 = '\n float value'
 
         ax[i].set_xticks([])

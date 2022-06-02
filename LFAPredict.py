@@ -3,47 +3,58 @@ import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
 from torch.utils.data.sampler import SubsetRandomSampler
-import torchvision.transforms.functional as TF
 import os
-from PIL import Image
-from torchvision.utils import make_grid, save_image
-from torch.utils.data import Dataset
-from torchvision.io import read_image
 from torch.utils import data
-import torchvision.datasets as datasets
 import torchvision.transforms as transforms
 from tensorboardX import SummaryWriter
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
-from csv import reader
 from CNet import CNet #as AlexNet
 from RDTDataset_helper import RDTDataset
-from Plot_helper import show_batch, show_images
+from TestCVloss_plot import TestCVloss_plot
+from TestPlot_helper import show_testimages
+from TestAccuracy import TestAcc
+from ImagePlot_helper import show_batch   # , show_images
+from loadQuideldata import loadQuideldata
 # from transform_helper import TF, invTF
 from torchinfo import summary
+import torchvision.transforms.functional as TF
+from PIL import Image
+from torchvision.utils import make_grid, save_image
+from torch.utils.data import Dataset
+from torchvision.io import read_image
+import torchvision.datasets as datasets
+import pandas as pd
+from csv import reader
+
+
+
+title = 'RDTCNN_Quidel_03'
+
 
 
 # define pytorch device - useful for device-agnostic execution
-device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
 torch.cuda.empty_cache()  # clear gpu cache
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 # device = torch.device('cpu')
 
-title = 'RDTCNN_Quidel_01'
-# #%% Loading data
-df = pd.read_csv('data\\2022-05-uw-photos-metadata.csv')  #, sep=',')
-set = ['uw-quidel-covid-2021']
-dfq = df[df['project_id'].isin(set)].reset_index()  # choose only quidel data
-col_id = list(dfq.columns)
+# prepare csv files of data
+loadQuideldata()
 
-# fix mislabeled data
-dfq.loc[dfq['rdt_id']=='124121', 'rdt_id'] = "121"
-dfq.loc[dfq['rdt_id']=='.214', 'rdt_id'] = "214"
-
-# set the invalid dilution value to 11
-invset = ['false']
-dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
+# # #%% Loading data
+# df = pd.read_csv('data\\2022-05-uw-photos-metadata.csv')  #, sep=',')
+# set = ['uw-quidel-covid-2021']
+# dfq = df[df['project_id'].isin(set)].reset_index()  # choose only quidel data
+# col_id = list(dfq.columns)
 #
+# # fix mislabeled data
+# dfq.loc[dfq['rdt_id']=='124121', 'rdt_id'] = "121"
+# dfq.loc[dfq['rdt_id']=='.214', 'rdt_id'] = "214"
+#
+# # set the invalid dilution value to 11
+# invset = ['false']
+# dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
+# #
 # # mute this if you want to do subset (samp)
 # dfq = dfq[['dilution', 'photo_uid']]
 # dfq['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
@@ -52,47 +63,48 @@ dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
 # dfq['dilution'] = dfq['dilution'].values
 # dfq.to_csv('.\\dfq_labels.csv', columns=['dilution'], index=False, header=None)
 # dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
+#
+# # # separate subset of data for figuring out dataloader
+# # dfq_samp = dfq.iloc[:256]
+# #
+# # rind = np.random.randint(0, 2000, 512)
+# #
+# # # # mute this if you want to do full set (above)
+# # dfq_samp = dfq.iloc[rind]
+# # dfq_samp = dfq_samp[['dilution', 'photo_uid']]
+# # dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
+# # dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
+# # dfq_samp = dfq_samp.drop(['loc'], axis=1)
+# # dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
+# # dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
+# # dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
+#
+#
+# # # %%
 
-# separate subset of data for figuring out dataloader
-dfq_samp = dfq.iloc[:256]
-
-rind = np.random.randint(0, 2000, 512)
-
-# # mute this if you want to do full set (above)
-dfq_samp = dfq.iloc[rind]
-dfq_samp = dfq_samp[['dilution', 'photo_uid']]
-dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
-dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
-dfq_samp = dfq_samp.drop(['loc'], axis=1)
-dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
-dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
-dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
-
-
-# #%%
 # define model parameters
-NUM_EPOCHS = 1 #90  # original paper
-BATCH_SIZE = 2**4 #
-TEST_BATCH_SIZE = BATCH_SIZE #128
-DROPOUT = 0.5
-MOMENTUM = 0.95
-LR_DECAY = 0.5
-LR_INIT = 0.001
-NUM_CLASSES = 12  # 12 Dilutions including null & invalid
-DEVICE_IDS = [0]  # GPUs to use
-train_loss, cv_loss, accuracy_list = [], [], []
+NUM_EPOCHS   = 20 #90  # original paper
+BATCH_SIZE   = 2**3 #
+DROPOUT      = 0.4
+LR_INIT      = 0.001
+MOMENTUM     = 0.95
+LR_DECAY     = 0.5
+NUM_CLASSES  = 12  # 12 Dilutions including null & invalid
 VAL_INTERVAL = 1
+DEVICE_IDS   = [0]  # GPUs to use
+TEST_BATCH_SIZE = BATCH_SIZE #128
+train_loss, cv_loss, accuracy_list = [], [], []
 
 IMAGE_DIM = (350, 1500) #(4032, 3024)  #227  # pixels
 
 # modify this to point to your data directory
 INPUT_ROOT_DIR = '.\\'
 TRAIN_IMG_DIR = 'data\\qwork'
+# TRAIN_IMG_DIR = 'data/2022-05-uw-quidel-covid-2021'
 OUTPUT_DIR = 'E:\\GradSchool\\AMATH563\\Project\\CNet_data_out'
 LOG_DIR = OUTPUT_DIR + '\\tblogs'  # tensorboard logs
 CHECKPOINT_DIR = OUTPUT_DIR + '\\models'  # model checkpoints
 # IMG_DIR = 'data/'
-# TRAIN_IMG_DIR = 'data/2022-05-uw-quidel-covid-2021'
 # TEST_IMG_DIR = TRAIN_IMG_DIR  # 'test'
 
 # make checkpoint path directory
@@ -110,17 +122,13 @@ print('TensorboardX summary writer created')
 model = CNet(num_classes=NUM_CLASSES, im_dim=IMAGE_DIM).to(device)
 
 # train on multiple GPUs
-model = torch.nn.parallel.DataParallel(model, device_ids=DEVICE_IDS)
+model = torch.nn.parallel.DataParallel(model)  #, device_ids=DEVICE_IDS)
 print(model)
 print('CNN created')
 
 
 trform = transforms.Compose([
-    # transforms.ToPILImage(),
-    # transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
     transforms.CenterCrop(IMAGE_DIM),
-    #  transforms.RandomHorizontalFlip(),
-    # transforms.Resize(IMAGE_DIM),
     transforms.ToTensor(),
     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
                             ])
@@ -141,8 +149,8 @@ invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], 
 # trform = TF
 # invTF  = invTF
 
-# dataset = RDTDataset(annotations_file='dfq_labels.csv', img_dir='dfq_impath.csv', transform=trform)
-dataset = RDTDataset(annotations_file='dfq_samp_labels.csv', img_dir='dfq_samp_impath.csv', transform=trform)
+dataset = RDTDataset(annotations_file='dfq_labels.csv', img_dir='dfq_impath.csv', transform=trform)
+# dataset = RDTDataset(annotations_file='dfq_samp_labels.csv', img_dir='dfq_samp_impath.csv', transform=trform)
 
 # #%%
 print('Datasets created')
@@ -157,18 +165,13 @@ dataloader = data.DataLoader(
                             )
 print('Dataloader created')
 
-# make test dataset
-# test_dataloader = data.SubsetRandomSampler()
-#
-
-## %%
 # set up for validation set
 idx = list(range(len(dataset)))
 np.random.shuffle(idx)
-# split 20% of training set for validation
-split = int(np.floor(0.2*len(dataset)))
-cv_samp = SubsetRandomSampler(idx[:int(split/2)])
-test_samp = SubsetRandomSampler(idx[int(split/2):split])
+# split 20% of training set for validation and test set
+split      = int(np.floor(0.2*len(dataset)))
+cv_samp    = SubsetRandomSampler(idx[:int(split/2)])
+test_samp  = SubsetRandomSampler(idx[int(split/2):split])
 train_samp = SubsetRandomSampler(idx[split:])
 
 
@@ -180,16 +183,18 @@ test_loader  = torch.utils.data.DataLoader(dataloader.dataset, sampler=test_samp
 print('Dataloaders created')
 # #
 # # %% Plot some images
-# itf = False
-# imc = False
-# show_batch(train_loader, nmax=10)                   #
+itf = False
+imc = False
+show_batch(train_loader, nmax=10)                   # What the model sees
 # show_batch(train_loader, nmax=10, iTF=itf)
 # show_batch(train_loader, nmax=10, imC=imc)
-# show_batch(train_loader, nmax=10, iTF=itf, imC=imc)
+show_batch(train_loader, nmax=10, iTF=itf, imC=imc)
 # # %%
 
 # create optimizer
-optimizer = optim.SGD(params=model.parameters(), lr=LR_INIT, weight_decay=0.00001 , momentum=MOMENTUM)
+optimizer = optim.SGD(params=model.parameters(), lr=LR_INIT, weight_decay=0.0005 , momentum=MOMENTUM)
+# optimizer = optim.RMSprop(params=model.parameters(), lr=LR_INIT, weight_decay=0.00005 , momentum=MOMENTUM)
+# optimizer = optim.Adam(params=model.parameters(), lr=LR_INIT, weight_decay=0.00005)
 
 print('Optimizer created')
 
@@ -197,7 +202,7 @@ print('Optimizer created')
 error = nn.CrossEntropyLoss()
 
 # multiply LR by 1 / 10 after every 30 epochs
-lr_scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=LR_DECAY)
+lr_scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=5, gamma=LR_DECAY)
 print('LR Scheduler created')
 
 cont = total_steps = count1 = count3 = 0 # counters for averaging batch losses
@@ -206,6 +211,7 @@ cv_loss_min = np.Inf  # Makes sure that we save the weights first time
 
 #%%
 
+#
 # Training AlexNet!!
 print('Starting Training...')
 total_steps += 1
@@ -294,8 +300,6 @@ for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
 
                 # calculate the loss
                 Yv_pred = model(Xv)
-                # CVloss = F.cross_entropy(output, classes)
-                # CVloss = error(torch.argmax(Yv_pred, dim=1), Yv)
                 CVloss = error(Yv_pred, Yv)
                 cving_loss += CVloss.item()#*classes.size(0)
 
@@ -328,11 +332,11 @@ for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
         print(f"Validation Loss: {cving_loss: .5f}")
         # print(f"Average Validation Accuracy: {np.mean(accuracy_list[(count3 - count4):-1]): .3f} %")  # epoch
         print(f"Validation Accuracy: {CVcorrect/tot*100: .3f} %")  # epoch
-        print(f"Max Validation Accuracy: {np.max(accuracy_list[(count3 - count4):-1]): .3f} %")
+        # print(f"Max Validation Accuracy: {np.max(accuracy_list[(count3 - count4):-1]): .3f} %")
 
     # save checkpoints
-    checkpoint_path = os.path.join(CHECKPOINT_DIR, 'alexnet_states_e{}.pkl'.format(epoch + 1))
-    checkpoint_path2 = os.path.join(CHECKPOINT_DIR, 'alexnet_state_e{}.pkl'.format(epoch + 1))
+    checkpoint_path = os.path.join(CHECKPOINT_DIR, f'{title}_states_e{epoch + 1}.pkl')
+    checkpoint_path2 = os.path.join(CHECKPOINT_DIR, f'{title}_state_e{epoch + 1}.pkl')
     state = {
         'epoch': epoch+1+(cont-1)*NUM_EPOCHS,
         'total_steps': total_steps,
@@ -346,6 +350,11 @@ for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
         torch.save(model.state_dict(), checkpoint_path2)
         cv_loss_min = cving_loss
 
+
+
+TestCVloss_plot(accuracy_list, train_loss, cv_loss, title)
+show_testimages( model, test_loader, error)
+test_accuracy = TestAcc(model, test_loader, error)
 
 #%%
 # Plot loss and accuracy
@@ -364,7 +373,7 @@ ax2.legend(fontsize=22)
 for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
     lab.set_fontsize(20)
 fig.suptitle(title, fontsize=24, fontweight='bold')
-plt.savefig('RDTCNN_Qdl_01.png')  #(title+'.png')
+plt.savefig(title+'.png')
 plt.show()
 #%%
 # Plot loss and accuracy
@@ -383,7 +392,7 @@ ax2.legend(fontsize=22)
 for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
     lab.set_fontsize(20)
 fig.suptitle(title, fontsize=24, fontweight='bold')
-plt.savefig('RDTCNN_Qdl_01b.png')  #(title+'.png')
+plt.savefig(title+'.png')
 plt.show()
 # #%%
 # # create test dataset and test data loader
@@ -423,35 +432,56 @@ plt.show()
 # all categories
 # title2 = CHECKPOINT_DIR + '/alexnet_states_e6.pkl'
 # model.load_state_dict(torch.load(title2))
-nx, ny = 4, 4
 
-plt.subplots(nx, ny, figsize = (12,12))
+#
+# nx, ny = 8, 1
+# testing_loss = 0
+#
+# plt.subplots(nx, ny, figsize = (3.25, 8))
+#
+# with torch.no_grad():
+#     model.eval()
+#     for Xt, Yt in test_loader:
+#         Yt_pred = model(Xt.to(device))
+#         # X = invTF(X)
+#         loss =  error(Yt_pred, Yt.to(device))
+#         testing_loss += loss.item()  #*Yt.size(0)
+#
+#         # Compute accuracy
+#         for j, i in enumerate(Yt_pred):
+#             plt.subplot(nx, ny, j+1)
+#             Timg = invTF(TF.autocontrast(Xt[j, :, :, :]).squeeze(0))
+#             plt.imshow(Timg)   #.permute(1, 2, 0)   #.view(28, 28), cmap='gray', interpolation='none')
+#             plt.ylabel(f"Actual: {Yt[j].item()}\n Pred: {torch.argmax(i)}", fontsize=8, fontweight='bold')
+#             plt.xticks([])
+#             plt.yticks([])
+#             if j == (nx*ny-1):
+#                 break
+#         if j == (nx*ny-1):
+#             break
+#
+# plt.tight_layout()
+# plt.show()
 
-with torch.no_grad():
-    model.eval()
-    for X, _ in train_loader:
-        Ycv_pred = model(X.to(device))
-        X = invTF(X)
-        # loss =  error(Ycv_pred, Y.to(device))
-        # testing_loss += loss.item()*Y.size(0)
 
-        # Compute accuracy
-        for j, i in enumerate(Ycv_pred):
-            plt.subplot(nx, ny, j+1)
+# # %% compute test accuracy
+# test_correct = testing_loss = 0
+#
+# n_test = len(test_loader.sampler.indices)
+#
+# with torch.no_grad():
+#     model.eval()
+#     for Xt, Yt in test_loader:
+#         Yt_pred = model(Xt.to(device))
+#         loss =  error(Yt_pred, Yt.to(device))
+#         testing_loss += loss.item()
+#         test_correct += (torch.argmax(Yt_pred.cpu(), dim=1) == Yt).sum()
+#
+# test_accuracy = test_correct/n_test*100
+# print(f'Test set accuracy : {test_accuracy}')
 
-            plt.imshow(X[j].permute(1, 2, 0))#.view(28, 28), cmap='gray', interpolation='none')
-            plt.title(f"Prediction: \n {torch.argmax(i)}", fontsize=16, fontweight='bold')
-            plt.xticks([])
-            plt.yticks([])
-            if j == (nx*ny-1):
-                break
-        if j == (nx*ny-1):
-            break
 
-plt.tight_layout()
-plt.show()
-
-#%%
+# %%
 # https://ravivaishnav20.medium.com/visualizing-feature-maps-using-pytorch-12a48cd1e573
 # we will save the conv layer weights in this list
 model_weights =[]
