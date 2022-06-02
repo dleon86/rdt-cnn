@@ -12,33 +12,63 @@ class RDTDataset(Dataset):
         ))
         self.transform = transform
         self.targets = [s[1] for s in self.samples]
+        # set-up for classification
+        # self.classes = [
+        #                 'negative',
+        #                 '10.00 ng/mL',
+        #                 '5.00 ng/mL',
+        #                 '2.50 ng/mL',
+        #                 '1.25 ng/mL',
+        #                 '0.625 ng/mL',
+        #                 '0.3125 ng/mL',
+        #                 '0.1563 ng/mL',
+        #                 '0.0781 ng/mL',
+        #                 '0.0391 ng/mL',
+        #                 '0.0195 ng/mL',
+        #                 'invalid'
+        #                 ]
+        # self.class_to_idx = dict([
+        #                 ('negative',      0),
+        #                 ('10.00 ng/mL',   1),
+        #                 ('5.00 ng/mL',    2),
+        #                 ('2.50 ng/mL',    3),
+        #                 ('1.25 ng/mL',    4),
+        #                 ('0.625 ng/mL',   5),
+        #                 ('0.3125 ng/mL',  6),
+        #                 ('0.1563 ng/mL',  7),
+        #                 ('0.0781 ng/mL',  8),
+        #                 ('0.0391 ng/mL',  9),
+        #                 ('0.0195 ng/mL', 10),
+        #                 ('invalid',      11)
+        #                 ])
+        # set-up for regression
         self.classes = [
-                        'negative',
-                        '10.00 ng/mL',
-                        '5.00 ng/mL',
-                        '2.50 ng/mL',
-                        '1.25 ng/mL',
-                        '0.625 ng/mL',
-                        '0.3125 ng/mL',
-                        '0.1563 ng/mL',
-                        '0.0781 ng/mL',
-                        '0.0391 ng/mL',
-                        '0.0195 ng/mL',
-                        'invalid'
+                        '0.0',
+                        '10.0',
+                        '5.0',
+                        '2.5',
+                        '1.25',
+                        '0.625',
+                        '0.3125',
+                        '0.15625',
+                        '0.078125',
+                        '0.0390625',
+                        '0.0195313',
+                        '-1.0'
                         ]
         self.class_to_idx = dict([
-                        ('negative',      0),
-                        ('10.00 ng/mL',   1),
-                        ('5.00 ng/mL',    2),
-                        ('2.50 ng/mL',    3),
-                        ('1.25 ng/mL',    4),
-                        ('0.625 ng/mL',   5),
-                        ('0.3125 ng/mL',  6),
-                        ('0.1563 ng/mL',  7),
-                        ('0.0781 ng/mL',  8),
-                        ('0.0391 ng/mL',  9),
-                        ('0.0195 ng/mL', 10),
-                        ('invalid',      11)
+                        ('negative',      0.0),
+                        ('10.00 ng/mL',  10.0),
+                        ('5.00 ng/mL',    5.0),
+                        ('2.50 ng/mL',    2.5),
+                        ('1.25 ng/mL',    1.25),
+                        ('0.625 ng/mL',   0.625),
+                        ('0.3125 ng/mL',  0.3125),
+                        ('0.1563 ng/mL',  0.15625),
+                        ('0.0781 ng/mL',  0.078125),
+                        ('0.0391 ng/mL',  0.0390625),
+                        ('0.0195 ng/mL',  0.0195313),
+                        ('invalid',      -1.0)
                         ])
         self.imgs = self.samples
 

@@ -5,12 +5,13 @@ import torch
 import numpy as np
 
 invTF = transforms.Compose([
-        transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
-                                ])
+                            transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
+                            transforms.ToPILImage()
+                            ])
 
 def show_testimages( model, test_loader, error, title='RDT_Q_test_images', nx=8, ny=1,
                      device=torch.device('cuda' if torch.cuda.is_available() else 'cpu')):
-    print(next(iter(test_loader)))
+    # print(next(iter(test_loader)))
 
     testing_loss = 0
 
@@ -19,7 +20,7 @@ def show_testimages( model, test_loader, error, title='RDT_Q_test_images', nx=8,
     with torch.no_grad():
         model.eval()
         for Xt, Yt in test_loader:
-            print(Xt.shape, Yt.shape)
+            # print(Xt.shape, Yt.shape)
             Yt_pred = model(Xt.to(device))
             # X = invTF(X)
             loss = error(Yt_pred, Yt.to(device))
@@ -28,7 +29,9 @@ def show_testimages( model, test_loader, error, title='RDT_Q_test_images', nx=8,
             # Compute accuracy
             for j, i in enumerate(Yt_pred):
                 plt.subplot(nx, ny, j+1)
+                # print(f'before TF: {Xt.shape}')
                 Timg = invTF(tf.autocontrast(Xt[j, :, :, :]).squeeze(0))
+                # print(f'before TF: {Timg.shape}')
                 plt.imshow(Timg)
                 plt.ylabel(f"Actual: {Yt[j].item()}\n Pred: {torch.argmax(i)}", fontsize=8, fontweight='bold')
                 plt.xticks([])
@@ -38,6 +41,6 @@ def show_testimages( model, test_loader, error, title='RDT_Q_test_images', nx=8,
             if j == (nx*ny-1):
                 break
 
-    plt.savefig(title+'.png', facecolor=plt.axes.Axes.get_facecolor(), edgecolor='none')
     plt.tight_layout()
+    plt.savefig('./figures/' + title + '.png', edgecolor='none')
     plt.show()

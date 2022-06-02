@@ -9,11 +9,11 @@ invTF = transforms.Compose([
         transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
                                 ])
 
-def show_images(x, nmax=16, iTF=True, imC=True):
+def show_images(x, Y, title, nmax=8, iTF=True, imC=True):
     fig, ax = plt.subplots(nmax, 1, figsize=(3.25, 8))
     for i in range(nmax):
         # option for plotting the original image (inverse normalization) or the normed version
-        if iTF == True: 
+        if iTF == True:
             image = invTF(TF.autocontrast(x[i, :, :, :])).squeeze(0)
             tit1 = 'Original image'
         else:
@@ -22,24 +22,25 @@ def show_images(x, nmax=16, iTF=True, imC=True):
 
         # option for plotting uint8 or float
         if imC == True:
-            # ax[i].imshow((TF.autocontrast(image) * 255).permute(1, 2, 0).numpy().astype(np.uint8))
             ax[i].imshow((image * 255).permute(1, 2, 0).numpy().astype(np.uint8))
-            tit2 = '\n unit8 value'
+            tit2 = 'unit8 value'
         else:
-            # ax[i].imshow((TF.autocontrast(image).permute(1, 2, 0)))
             ax[i].imshow((image.permute(1, 2, 0)))
-            tit2 = '\n float value'
+            tit2 = 'float value'
 
         ax[i].set_xticks([])
         ax[i].set_yticks([])
+        ax[i].set_ylabel(f"Class: {Y[i].item()}", fontsize=8, fontweight='bold')
+
     
-    plt.suptitle(tit1+tit2, fontsize=18, fontweight='bold')
+    plt.suptitle(tit1 + '\n ' + tit2, fontsize=18, fontweight='bold')
     plt.tight_layout()
+    plt.savefig('./figures/' + title + '_' + tit1 + '_' + tit2 + '.png', edgecolor='none')
     plt.show()
 
-def show_batch(dl, nmax=16, iTF=True, imC=True):
+def show_batch(dl, title, nmax=8, iTF=True, imC=True):
     for images, labels in dl:
-        show_images(images, nmax, iTF, imC)
+        show_images(images, labels, title, nmax, iTF, imC)
         break
 
 

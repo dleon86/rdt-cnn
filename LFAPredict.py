@@ -1,24 +1,25 @@
+import os
 import torch
+import numpy as np
+from tqdm import tqdm
 import torch.nn as nn
 import torch.optim as optim
-from tqdm import tqdm
-from torch.utils.data.sampler import SubsetRandomSampler
-import os
 from torch.utils import data
-import torchvision.transforms as transforms
-from tensorboardX import SummaryWriter
 import matplotlib.pyplot as plt
-import numpy as np
-from CNet import CNet #as AlexNet
-from RDTDataset_helper import RDTDataset
-from TestCVloss_plot import TestCVloss_plot
-from TestPlot_helper import show_testimages
+from tensorboardX import SummaryWriter
+import torchvision.transforms as transforms
+from torch.utils.data.sampler import SubsetRandomSampler
+from CNet import CNet
 from TestAccuracy import TestAcc
-from ImagePlot_helper import show_batch   # , show_images
+from RDT_trainer import RDT_trainer
+from ImagePlot_helper import show_batch
+from RDTDataset_helper import RDTDataset
 from loadQuideldata import loadQuideldata
+from TestPlot_helper import show_testimages
+from TestCVloss_plot import TestCVloss_plot
+import torchvision.transforms.functional as TF
 # from transform_helper import TF, invTF
 from torchinfo import summary
-import torchvision.transforms.functional as TF
 from PIL import Image
 from torchvision.utils import make_grid, save_image
 from torch.utils.data import Dataset
@@ -29,7 +30,7 @@ from csv import reader
 
 
 
-title = 'RDTCNN_Quidel_03'
+title = 'RDTCNN_Quidel_04'
 
 
 
@@ -38,62 +39,23 @@ torch.cuda.empty_cache()  # clear gpu cache
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 # device = torch.device('cpu')
 
-# prepare csv files of data
-loadQuideldata()
-
-# # #%% Loading data
-# df = pd.read_csv('data\\2022-05-uw-photos-metadata.csv')  #, sep=',')
-# set = ['uw-quidel-covid-2021']
-# dfq = df[df['project_id'].isin(set)].reset_index()  # choose only quidel data
-# col_id = list(dfq.columns)
-#
-# # fix mislabeled data
-# dfq.loc[dfq['rdt_id']=='124121', 'rdt_id'] = "121"
-# dfq.loc[dfq['rdt_id']=='.214', 'rdt_id'] = "214"
-#
-# # set the invalid dilution value to 11
-# invset = ['false']
-# dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
-# #
-# # mute this if you want to do subset (samp)
-# dfq = dfq[['dilution', 'photo_uid']]
-# dfq['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
-# dfq['photo_uid'] = dfq['loc'] + dfq['photo_uid']
-# dfq = dfq.drop(['loc'], axis=1)
-# dfq['dilution'] = dfq['dilution'].values
-# dfq.to_csv('.\\dfq_labels.csv', columns=['dilution'], index=False, header=None)
-# dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
-#
-# # # separate subset of data for figuring out dataloader
-# # dfq_samp = dfq.iloc[:256]
-# #
-# # rind = np.random.randint(0, 2000, 512)
-# #
-# # # # mute this if you want to do full set (above)
-# # dfq_samp = dfq.iloc[rind]
-# # dfq_samp = dfq_samp[['dilution', 'photo_uid']]
-# # dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
-# # dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
-# # dfq_samp = dfq_samp.drop(['loc'], axis=1)
-# # dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
-# # dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
-# # dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
-#
-#
-# # # %%
 
 # define model parameters
-NUM_EPOCHS   = 20 #90  # original paper
+NUM_EPOCHS   = 2   # 20 #90  # original paper
 BATCH_SIZE   = 2**3 #
 DROPOUT      = 0.4
-LR_INIT      = 0.001
+LR_INIT      = 0.002
+W_DECAY      = 0.00005
 MOMENTUM     = 0.95
 LR_DECAY     = 0.5
-NUM_CLASSES  = 12  # 12 Dilutions including null & invalid
+LR_STEP      = 5
+NUM_CLASSES  = 1  # 12 Dilutions including null & invalid
 VAL_INTERVAL = 1
 DEVICE_IDS   = [0]  # GPUs to use
 TEST_BATCH_SIZE = BATCH_SIZE #128
-train_loss, cv_loss, accuracy_list = [], [], []
+
+# prepare csv files of data
+train_loader, val_loader, test_loader = loadQuideldata(BATCH_SIZE, TEST_BATCH_SIZE, subet=True)
 
 IMAGE_DIM = (350, 1500) #(4032, 3024)  #227  # pixels
 
@@ -127,21 +89,21 @@ print(model)
 print('CNN created')
 
 
-trform = transforms.Compose([
-    transforms.CenterCrop(IMAGE_DIM),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
-                            ])
-
-# # other transforms to consider
-# TF.adjust_brightnes()
-# TF.adjust_contrast()
-# TF.autocontrast()
-
-
-invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
-                            transforms.ToPILImage()
-                            ])
+# trform = transforms.Compose([
+#     transforms.CenterCrop(IMAGE_DIM),
+#     transforms.ToTensor(),
+#     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+#                             ])
+#
+# # # other transforms to consider
+# # TF.adjust_brightnes()
+# # TF.adjust_contrast()
+# # TF.autocontrast()
+#
+#
+# invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
+#                             transforms.ToPILImage()
+#                             ])
 
 # #%%
 
@@ -149,282 +111,228 @@ invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], 
 # trform = TF
 # invTF  = invTF
 
-dataset = RDTDataset(annotations_file='dfq_labels.csv', img_dir='dfq_impath.csv', transform=trform)
+# dataset = RDTDataset(annotations_file='dfq_labels.csv', img_dir='dfq_impath.csv', transform=trform)
 # dataset = RDTDataset(annotations_file='dfq_samp_labels.csv', img_dir='dfq_samp_impath.csv', transform=trform)
 
 # #%%
-print('Datasets created')
-
-dataloader = data.DataLoader(
-                            dataset,
-                            shuffle=True,
-                            pin_memory=True,
-                            num_workers=3,
-                            drop_last=False,   #True,
-                            batch_size=BATCH_SIZE
-                            )
-print('Dataloader created')
-
-# set up for validation set
-idx = list(range(len(dataset)))
-np.random.shuffle(idx)
-# split 20% of training set for validation and test set
-split      = int(np.floor(0.2*len(dataset)))
-cv_samp    = SubsetRandomSampler(idx[:int(split/2)])
-test_samp  = SubsetRandomSampler(idx[int(split/2):split])
-train_samp = SubsetRandomSampler(idx[split:])
-
-
-# Use Data Loader
-train_loader = torch.utils.data.DataLoader(dataloader.dataset, sampler=train_samp, batch_size=BATCH_SIZE)
-val_loader   = torch.utils.data.DataLoader(dataloader.dataset, sampler=cv_samp, batch_size=BATCH_SIZE)
-test_loader  = torch.utils.data.DataLoader(dataloader.dataset, sampler=test_samp, batch_size=TEST_BATCH_SIZE)
-
-print('Dataloaders created')
+# print('Datasets created')
+#
+# dataloader = data.DataLoader(
+#                             dataset,
+#                             shuffle=True,
+#                             pin_memory=True,
+#                             num_workers=3,
+#                             drop_last=False,   #True,
+#                             batch_size=BATCH_SIZE
+#                             )
+# print('Dataloader created')
+#
+# # set up for validation set
+# idx = list(range(len(dataset)))
+# np.random.shuffle(idx)
+# # split 20% of training set for validation and test set
+# split      = int(np.floor(0.2*len(dataset)))
+# cv_samp    = SubsetRandomSampler(idx[:int(split/2)])
+# test_samp  = SubsetRandomSampler(idx[int(split/2):split])
+# train_samp = SubsetRandomSampler(idx[split:])
+#
+#
+# # Use Data Loader
+# train_loader = torch.utils.data.DataLoader(dataloader.dataset, sampler=train_samp, batch_size=BATCH_SIZE)
+# val_loader   = torch.utils.data.DataLoader(dataloader.dataset, sampler=cv_samp, batch_size=BATCH_SIZE)
+# test_loader  = torch.utils.data.DataLoader(dataloader.dataset, sampler=test_samp, batch_size=TEST_BATCH_SIZE)
+#
+# print('Dataloaders created')
 # #
+
 # # %% Plot some images
-itf = False
-imc = False
-show_batch(train_loader, nmax=10)                   # What the model sees
-# show_batch(train_loader, nmax=10, iTF=itf)
-# show_batch(train_loader, nmax=10, imC=imc)
-show_batch(train_loader, nmax=10, iTF=itf, imC=imc)
-# # %%
+itf  = False
+imc  = False
+nmax = 10
+if BATCH_SIZE<10:
+    nmax = BATCH_SIZE
+
+# show_batch(train_loader, title, nmax=nmax)                   # What the model sees
+# show_batch(train_loader, title, nmax=nmax, iTF=itf)
+# show_batch(train_loader, title, nmax=nmax, imC=imc)
+show_batch(train_loader, title, nmax=nmax, iTF=itf, imC=imc)
+## %%
 
 # create optimizer
-optimizer = optim.SGD(params=model.parameters(), lr=LR_INIT, weight_decay=0.0005 , momentum=MOMENTUM)
-# optimizer = optim.RMSprop(params=model.parameters(), lr=LR_INIT, weight_decay=0.00005 , momentum=MOMENTUM)
-# optimizer = optim.Adam(params=model.parameters(), lr=LR_INIT, weight_decay=0.00005)
+optimizer = optim.SGD(params=model.parameters(), lr=LR_INIT, weight_decay=W_DECAY , momentum=MOMENTUM)
+# optimizer = optim.RMSprop(params=model.parameters(), lr=LR_INIT, weight_decay=W_DECAY , momentum=MOMENTUM)
+# optimizer = optim.Adam(params=model.parameters(), lr=LR_INIT, weight_decay=W_DECAY)
 
 print('Optimizer created')
 
 # create loss function
-error = nn.CrossEntropyLoss()
+# error = nn.CrossEntropyLoss()  # setup for classification
+error = nn.MSELoss()             # setup for regression
 
 # multiply LR by 1 / 10 after every 30 epochs
-lr_scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=5, gamma=LR_DECAY)
+lr_scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=LR_STEP, gamma=LR_DECAY)
 print('LR Scheduler created')
 
-cont = total_steps = count1 = count3 = 0 # counters for averaging batch losses
 
-cv_loss_min = np.Inf  # Makes sure that we save the weights first time
+train_loss, cv_loss, accuracy_list = [], [], []
 
-#%%
-
-#
-# Training AlexNet!!
-print('Starting Training...')
-total_steps += 1
-cont += 1
-for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
-    print('space')
-    training_loss = cving_loss = 0
-    count2 = 0
-    model.train()
-    if epoch > 0:
-        lr_scheduler.step()
-    for X, Y in train_loader:
-        X, Y = X.to(device), Y.to(device)
-        # break
-
-        # calculate the loss
-        # model.train()
-        Y_pred = model(X)
-        # loss = F.cross_entropy(output, classes)
-        # loss = error(torch.argmax(Y_pred, dim=1).float(), Y.float())
-        loss = error(Y_pred, Y)
-        training_loss += loss.item()  #*Y.size(0)
-
-        # update the parameters
-        # with torch.autograd.set_detect_anomaly(True):
-        optimizer.zero_grad()
-        loss.backward()#retain_graph=True)
-
-        # update weights
-        optimizer.step()
-
-        count1 += 1
-        count2 += 1
-
-        # log the information and add to tensorboard
-        if total_steps % 10 == 0:
-            with torch.no_grad():
-                _, preds = torch.max(Y_pred, 1)
-
-                # print('Ground truth', Y[0:24].cpu().detach(), '\nprediction : ',preds[0:24].cpu().detach())
-                accuracy = torch.sum(preds == Y)
-
-                print('Epoch: {} \tStep: {} \tLoss: {:.5f} \tAcc: {}'
-                    .format(epoch+1+(cont-1)*NUM_EPOCHS, total_steps, loss.item(), accuracy.item()/BATCH_SIZE)) # epoch+1
-                tbwriter.add_scalar('loss', loss.item(), total_steps)
-                tbwriter.add_scalar('accuracy', accuracy.item(), total_steps)
-
-        # print out gradient values and parameter average values
-        if total_steps % 100 == 0:
-            with torch.no_grad():
-                # print and save the grad of the parameters
-                # also print and save parameter values
-                print('*' * 50)
-                for name, parameter in model.named_parameters():
-                    if parameter.grad is not None:
-                        avg_grad = torch.mean(parameter.grad)
-                        print('\t{} - grad_avg: {}'.format(name, avg_grad))
-                        tbwriter.add_scalar('grad_avg/{}'.format(name), avg_grad.item(), total_steps)
-                        tbwriter.add_histogram('grad/{}'.format(name),
-                                parameter.grad.cpu().numpy(), total_steps)
-                    if parameter.data is not None:
-                        avg_weight = torch.mean(parameter.data)
-                        print('\t{} - param_avg: {}'.format(name, avg_weight))
-                        tbwriter.add_histogram('weight/{}'.format(name),
-                                parameter.data.cpu().numpy(), total_steps)
-                        tbwriter.add_scalar('weight_avg/{}'.format(name), avg_weight.item(), total_steps)
-
-
-        total_steps += 1
-        # lr_scheduler.step()
-
-    training_loss = training_loss / len(train_loader.sampler)
-    train_loss.append(training_loss)
-
-    # start validation!!
-    if (epoch +1) % VAL_INTERVAL == 0:
-        print('Starting Cross Validation...')
-        total_Vsteps = 1
-        CVcorrect = tot = count4 = 0
-        with torch.no_grad():
-            model.eval()
-            for Xv, Yv in val_loader:
-                count3 += 1
-                count4 += 1
-                Xv, Yv = Xv.to(device), Yv.to(device)
-
-                # calculate the loss
-                Yv_pred = model(Xv)
-                CVloss = error(Yv_pred, Yv)
-                cving_loss += CVloss.item()#*classes.size(0)
-
-                # Compute accuracy
-                for j, i in enumerate(Yv_pred):
-                    if torch.argmax(i) == Yv[j]:
-                        CVcorrect += 1
-
-                    tot += 1
-
-                accuracy_list.append(round(100 * CVcorrect / tot, 1))
-
-                # log the information and add to tensorboard
-                if total_Vsteps % 10 == 0:
-                    with torch.no_grad():
-                        _, CVpreds = torch.max(Yv_pred, 1)
-                        CVaccuracy = torch.sum(CVpreds == Yv)
-
-                        print('Epoch: {} \tCVStep: {} \tCVLoss: {:.4f} \tCVAcc: {}'
-                            .format(epoch+1+(cont-1)*NUM_EPOCHS, total_Vsteps, CVloss.item(), CVaccuracy.item()/BATCH_SIZE)) # epoch+1
-                        tbwriter.add_scalar('CVloss', CVloss.item(), total_Vsteps)
-                        tbwriter.add_scalar('CVaccuracy', CVaccuracy.item(), total_Vsteps)
-
-                total_Vsteps += 1
-
-        ####
-        cving_loss = cving_loss / len(val_loader.sampler)
-        cv_loss.append(cving_loss)
-
-        print(f"Validation Loss: {cving_loss: .5f}")
-        # print(f"Average Validation Accuracy: {np.mean(accuracy_list[(count3 - count4):-1]): .3f} %")  # epoch
-        print(f"Validation Accuracy: {CVcorrect/tot*100: .3f} %")  # epoch
-        # print(f"Max Validation Accuracy: {np.max(accuracy_list[(count3 - count4):-1]): .3f} %")
-
-    # save checkpoints
-    checkpoint_path = os.path.join(CHECKPOINT_DIR, f'{title}_states_e{epoch + 1}.pkl')
-    checkpoint_path2 = os.path.join(CHECKPOINT_DIR, f'{title}_state_e{epoch + 1}.pkl')
-    state = {
-        'epoch': epoch+1+(cont-1)*NUM_EPOCHS,
-        'total_steps': total_steps,
-        'optimizer': optimizer.state_dict(),
-        'model': model.state_dict(),
-        # 'seed': seed,
-    }
-    if cving_loss <= cv_loss_min:
-        print(f"Validation loss decreased({cv_loss_min: .6f} ==>{cving_loss: .6f}). Saving Model ...")
-        torch.save(state, checkpoint_path)
-        torch.save(model.state_dict(), checkpoint_path2)
-        cv_loss_min = cving_loss
-
+# train RDTNet
+model, train_loss, cv_loss, accuracy_list = RDT_trainer(model, train_loader, val_loader,
+                                                        optimizer, error, lr_scheduler, tbwriter,
+                                                        train_loss, cv_loss, accuracy_list,
+                                                        NUM_EPOCHS, BATCH_SIZE, VAL_INTERVAL, CHECKPOINT_DIR,
+                                                        title, device, cont_train=False)
 
 
 TestCVloss_plot(accuracy_list, train_loss, cv_loss, title)
-show_testimages( model, test_loader, error)
 test_accuracy = TestAcc(model, test_loader, error)
+show_testimages( model, test_loader, error)
+
+# cont = total_steps = count1 = count3 = 0 # counters for averaging batch losses
+#
+# cv_loss_min = np.Inf  # Makes sure that we save the weights first time
 
 #%%
-# Plot loss and accuracy
-# title = 'AlexNet_03'
 
-fig, (ax1, ax2) = plt.subplots(2, figsize=(16, 12))#, sharex=True)
+#
+# # Training AlexNet!!
+# print('Starting Training...')
+# total_steps += 1
+# cont += 1
+# for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
+#     print('space')
+#     training_loss = cving_loss = 0
+#     count2 = 0
+#     model.train()
+#     if epoch > 0:
+#         lr_scheduler.step()
+#     for X, Y in train_loader:
+#         X, Y = X.to(device), Y.to(device)
+#         # break
+#
+#         # calculate the loss
+#         # model.train()
+#         Y_pred = model(X)
+#         # loss = F.cross_entropy(output, classes)
+#         # loss = error(torch.argmax(Y_pred, dim=1).float(), Y.float())
+#         loss = error(Y_pred, Y)
+#         training_loss += loss.item()  #*Y.size(0)
+#
+#         # update the parameters
+#         # with torch.autograd.set_detect_anomaly(True):
+#         optimizer.zero_grad()
+#         loss.backward()#retain_graph=True)
+#
+#         # update weights
+#         optimizer.step()
+#
+#         count1 += 1
+#         count2 += 1
+#
+#         # log the information and add to tensorboard
+#         if total_steps % 10 == 0:
+#             with torch.no_grad():
+#                 _, preds = torch.max(Y_pred, 1)
+#
+#                 # print('Ground truth', Y[0:24].cpu().detach(), '\nprediction : ',preds[0:24].cpu().detach())
+#                 accuracy = torch.sum(preds == Y)
+#
+#                 print('Epoch: {} \tStep: {} \tLoss: {:.5f} \tAcc: {}'
+#                     .format(epoch+1+(cont-1)*NUM_EPOCHS, total_steps, loss.item(), accuracy.item()/BATCH_SIZE)) # epoch+1
+#                 tbwriter.add_scalar('loss', loss.item(), total_steps)
+#                 tbwriter.add_scalar('accuracy', accuracy.item(), total_steps)
+#
+#         # print out gradient values and parameter average values
+#         if total_steps % 100 == 0:
+#             with torch.no_grad():
+#                 # print and save the grad of the parameters
+#                 # also print and save parameter values
+#                 print('*' * 50)
+#                 for name, parameter in model.named_parameters():
+#                     if parameter.grad is not None:
+#                         avg_grad = torch.mean(parameter.grad)
+#                         print('\t{} - grad_avg: {}'.format(name, avg_grad))
+#                         tbwriter.add_scalar('grad_avg/{}'.format(name), avg_grad.item(), total_steps)
+#                         tbwriter.add_histogram('grad/{}'.format(name),
+#                                 parameter.grad.cpu().numpy(), total_steps)
+#                     if parameter.data is not None:
+#                         avg_weight = torch.mean(parameter.data)
+#                         print('\t{} - param_avg: {}'.format(name, avg_weight))
+#                         tbwriter.add_histogram('weight/{}'.format(name),
+#                                 parameter.data.cpu().numpy(), total_steps)
+#                         tbwriter.add_scalar('weight_avg/{}'.format(name), avg_weight.item(), total_steps)
+#
+#
+#         total_steps += 1
+#         # lr_scheduler.step()
+#
+#     training_loss = training_loss / len(train_loader.sampler)
+#     train_loss.append(training_loss)
+#
+#     # start validation!!
+#     if (epoch +1) % VAL_INTERVAL == 0:
+#         print('Starting Cross Validation...')
+#         total_Vsteps = 1
+#         CVcorrect = tot = count4 = 0
+#         with torch.no_grad():
+#             model.eval()
+#             for Xv, Yv in val_loader:
+#                 count3 += 1
+#                 count4 += 1
+#                 Xv, Yv = Xv.to(device), Yv.to(device)
+#
+#                 # calculate the loss
+#                 Yv_pred = model(Xv)
+#                 CVloss = error(Yv_pred, Yv)
+#                 cving_loss += CVloss.item()
+#
+#                 # Compute accuracy
+#                 for j, i in enumerate(Yv_pred):
+#                     if torch.argmax(i) == Yv[j]:
+#                         CVcorrect += 1
+#
+#                     tot += 1
+#
+#                 accuracy_list.append(round(100 * CVcorrect / tot, 1))
+#
+#                 # log the information and add to tensorboard
+#                 if total_Vsteps % 10 == 0:
+#                     with torch.no_grad():
+#                         _, CVpreds = torch.max(Yv_pred, 1)
+#                         CVaccuracy = torch.sum(CVpreds == Yv)
+#
+#                         print('Epoch: {} \tCVStep: {} \tCVLoss: {:.4f} \tCVAcc: {}'
+#                             .format(epoch+1+(cont-1)*NUM_EPOCHS, total_Vsteps, CVloss.item(), CVaccuracy.item()/BATCH_SIZE)) # epoch+1
+#                         tbwriter.add_scalar('CVloss', CVloss.item(), total_Vsteps)
+#                         tbwriter.add_scalar('CVaccuracy', CVaccuracy.item(), total_Vsteps)
+#
+#                 total_Vsteps += 1
+#
+#         ####
+#         cving_loss = cving_loss / len(val_loader.sampler)
+#         cv_loss.append(cving_loss)
+#
+#         print(f"Validation Loss: {cving_loss: .5f}")
+#         print(f"Validation Accuracy: {CVcorrect/tot*100: .3f} %")  # epoch
+#
+#     # save checkpoints
+#     checkpoint_path  = os.path.join(CHECKPOINT_DIR, f'{title}_states.pkl')
+#     checkpoint_path2 = os.path.join(CHECKPOINT_DIR, f'{title}_state.pkl')
+#     state = {
+#         'epoch': epoch+1+(cont-1)*NUM_EPOCHS,
+#         'total_steps': total_steps,
+#         'optimizer': optimizer.state_dict(),
+#         'model': model.state_dict(),
+#         # 'seed': seed,
+#     }
+#     if cving_loss <= cv_loss_min:
+#         print(f"Validation loss decreased({cv_loss_min: .6f} ==>{cving_loss: .6f}). Saving Model ...")
+#         torch.save(state, checkpoint_path)
+#         torch.save(model.state_dict(), checkpoint_path2)
+#         cv_loss_min = cving_loss
 
-ax1.plot(np.arange(1, len(accuracy_list)+1), accuracy_list, linewidth=2)
-ax1.set_ylabel("Validation Accuracy", fontsize=14, fontweight='bold')
-ax1.set_xlabel("Iterations", fontsize=22, fontweight='bold')
-ax2.plot(np.arange(1,len(train_loss)+1), train_loss, linewidth=2, c='r', label='Training Loss')#(cont)*epochs+1
-ax2.plot(np.arange(1,len(cv_loss)+1), cv_loss, linewidth=2, c='g', label='Validation Loss')
-ax2.set_ylabel("Training/CV Loss", fontsize=14, fontweight='bold')
-ax2.set_xlabel("Epochs", fontsize=22, fontweight='bold')
-ax2.legend(fontsize=22)
-for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
-    lab.set_fontsize(20)
-fig.suptitle(title, fontsize=24, fontweight='bold')
-plt.savefig(title+'.png')
-plt.show()
+
 #%%
-# Plot loss and accuracy
-# title = 'AlexNet_03'
-
-fig, (ax1, ax2) = plt.subplots(2, figsize=(16, 12))#, sharex=True)
-
-ax1.plot(np.arange(len(accuracy_list)), accuracy_list, linewidth=2)
-ax1.set_ylabel("Validation Accuracy", fontsize=14, fontweight='bold')
-ax1.set_xlabel("Iterations", fontsize=22, fontweight='bold')
-ax2.plot(np.arange(len(train_loss)), train_loss, linewidth=2, c='r', label='Training Loss')#(cont)*epochs+1
-ax2.plot(np.arange(len(cv_loss)), cv_loss, linewidth=2, c='g', label='Validation Loss')
-ax2.set_ylabel("Training/CV Loss", fontsize=14, fontweight='bold')
-ax2.set_xlabel("Epochs", fontsize=22, fontweight='bold')
-ax2.legend(fontsize=22)
-for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
-    lab.set_fontsize(20)
-fig.suptitle(title, fontsize=24, fontweight='bold')
-plt.savefig(title+'.png')
-plt.show()
-# #%%
-# # create test dataset and test data loader
-# testdataset = datasets.ImageFolder(TEST_IMG_DIR, transforms.Compose([
-#     transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
-#     transforms.CenterCrop(IMAGE_DIM),
-#     transforms.RandomHorizontalFlip(),
-#     transforms.ToTensor(),
-#     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-# ]))
-#
-# TF =transforms.Compose([
-#     transforms.RandomResizedCrop(IMAGE_DIM, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
-#     transforms.CenterCrop(IMAGE_DIM),
-#     transforms.RandomHorizontalFlip(),
-#     transforms.ToTensor(),
-#     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])])
-#
-# invTF = transforms.Compose([transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),])
-#
-# # (mean=[0.5, 0.5, 0.5], std=[1, 1, 1])
-# # (mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-#
-# testdataloader = data.DataLoader(
-#     testdataset,
-#     shuffle=True,
-#     pin_memory=True,
-#     num_workers=3,
-#     drop_last=True,
-#     batch_size=TEST_BATCH_SIZE)
-#
-# test_loader  = torch.utils.data.DataLoader(testdataloader.dataset, batch_size=TEST_BATCH_SIZE, shuffle=True)
 
 
 #%%
@@ -437,29 +345,33 @@ plt.show()
 # nx, ny = 8, 1
 # testing_loss = 0
 #
-# plt.subplots(nx, ny, figsize = (3.25, 8))
+# plt.subplots(nx, ny, figsize=(3.25, 8))
 #
 # with torch.no_grad():
 #     model.eval()
 #     for Xt, Yt in test_loader:
+#         # print(Xt.shape, Yt.shape)
 #         Yt_pred = model(Xt.to(device))
 #         # X = invTF(X)
-#         loss =  error(Yt_pred, Yt.to(device))
-#         testing_loss += loss.item()  #*Yt.size(0)
+#         loss = error(Yt_pred, Yt.to(device))
+#         testing_loss += loss.item()  # *Yt.size(0)
 #
 #         # Compute accuracy
 #         for j, i in enumerate(Yt_pred):
-#             plt.subplot(nx, ny, j+1)
+#             plt.subplot(nx, ny, j + 1)
+#             print(f'before TF: {Xt.shape}')
 #             Timg = invTF(TF.autocontrast(Xt[j, :, :, :]).squeeze(0))
-#             plt.imshow(Timg)   #.permute(1, 2, 0)   #.view(28, 28), cmap='gray', interpolation='none')
+#             # print(f'before TF: {Timg.shape}')
+#             plt.imshow(Timg)
 #             plt.ylabel(f"Actual: {Yt[j].item()}\n Pred: {torch.argmax(i)}", fontsize=8, fontweight='bold')
 #             plt.xticks([])
 #             plt.yticks([])
-#             if j == (nx*ny-1):
+#             if j == (nx * ny - 1):
 #                 break
-#         if j == (nx*ny-1):
+#         if j == (nx * ny - 1):
 #             break
 #
+# plt.savefig(title + '.png', facecolor=plt.axes.Axes.get_facecolor(), edgecolor='none')
 # plt.tight_layout()
 # plt.show()
 

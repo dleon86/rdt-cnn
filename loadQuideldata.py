@@ -1,7 +1,14 @@
-import pandas as pd
+import torch
 import numpy as np
+import pandas as pd
+from torch.utils import data
+from torch.utils.data.sampler import SubsetRandomSampler
+from RDTDataset_helper import RDTDataset
+from transform_helper import trform
 
-def loadQuideldata(subet=False):
+def loadQuideldata(BATCH_SIZE, TEST_BATCH_SIZE, subet=False):
+    # prep the transforms
+    transform = trform()
 
     # #%% Loading full dataset
     df = pd.read_csv('data\\2022-05-uw-photos-metadata.csv')  # , sep=',')
@@ -17,6 +24,7 @@ def loadQuideldata(subet=False):
     invset = ['false']
     dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
 
+    # this is for loading the full dataset
     if subet==False:
         # mute this if you want to do subset (samp)
         dfq = dfq[['dilution', 'photo_uid']]
@@ -26,6 +34,8 @@ def loadQuideldata(subet=False):
         dfq['dilution'] = dfq['dilution'].values
         dfq.to_csv('.\\dfq_labels.csv', columns=['dilution'], index=False, header=None)
         dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
+
+        dataset = RDTDataset(annotations_file='dfq_labels.csv', img_dir='dfq_impath.csv', transform=transform)
 
     else:
         # separate subset of data for figuring out dataloader
@@ -42,3 +52,35 @@ def loadQuideldata(subet=False):
         dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
         dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
         dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
+
+        dataset = RDTDataset(annotations_file='dfq_samp_labels.csv', img_dir='dfq_samp_impath.csv', transform=transform)
+
+    print('Datasets created')
+
+    dataloader = data.DataLoader(
+        dataset,
+        shuffle=True,
+        pin_memory=True,
+        num_workers=3,
+        drop_last=False,  # True,
+        batch_size=BATCH_SIZE
+    )
+    print('Dataloader created')
+
+    # set up for validation set
+    idx = list(range(len(dataset)))
+    np.random.shuffle(idx)
+    # split 20% of training set for validation and test set
+    split = int(np.floor(0.2 * len(dataset)))
+    cv_samp    = SubsetRandomSampler(idx[:int(split / 2)])
+    test_samp  = SubsetRandomSampler(idx[int(split / 2):split])
+    train_samp = SubsetRandomSampler(idx[split:])
+
+    # Use Data Loader
+    train_loader = torch.utils.data.DataLoader(dataloader.dataset, sampler=train_samp, batch_size=BATCH_SIZE)
+    val_loader = torch.utils.data.DataLoader(dataloader.dataset, sampler=cv_samp, batch_size=BATCH_SIZE)
+    test_loader = torch.utils.data.DataLoader(dataloader.dataset, sampler=test_samp, batch_size=TEST_BATCH_SIZE)
+
+    print('Dataloaders created')
+
+    return train_loader, val_loader, test_loader
