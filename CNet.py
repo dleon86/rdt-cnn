@@ -5,7 +5,7 @@ class CNet(nn.Module):
     """
     Neural network model consisting of layers propsed by AlexNet paper.
     """
-    def __init__(self, num_classes: int = 2, dropout: float = 0.5, im_dim: int = (350, 1500)) -> None:
+    def __init__(self, num_classes: int = 2, dropout: float = 0.5, im_dim: (int, int) = (350, 1500)) -> None:
         """
         Define and allocate layers for this neural net.
         Args:
@@ -82,6 +82,6 @@ class CNet(nn.Module):
 
         x = self.classifier(x)
 
-        return x
+        return x.squeeze(1)
 
         # return self.classifier(x)

@@ -9,7 +9,7 @@ invTF = transforms.Compose([
         transforms.Normalize(mean=[-0.485, -0.456, -0.406], std=[1/0.229, 1/0.224, 1/0.225]),
                                 ])
 
-def show_images(x, Y, title, nmax=8, iTF=True, imC=True):
+def show_images(x, Y, title, nmax=8, iTF=True, imC=True, reg=False):
     fig, ax = plt.subplots(nmax, 1, figsize=(3.25, 8))
     for i in range(nmax):
         # option for plotting the original image (inverse normalization) or the normed version
@@ -26,11 +26,14 @@ def show_images(x, Y, title, nmax=8, iTF=True, imC=True):
             tit2 = 'unit8 value'
         else:
             ax[i].imshow((image.permute(1, 2, 0)))
-            tit2 = 'float value'
+            tit2 = 'with autocontrast'  # 'float value'
 
         ax[i].set_xticks([])
         ax[i].set_yticks([])
-        ax[i].set_ylabel(f"Class: {Y[i].item()}", fontsize=8, fontweight='bold')
+        if reg == False:  # for classification
+            ax[i].set_ylabel(f"Class: {Y[i].item()}", fontsize=8, fontweight='bold')
+        else:   # for regression
+            ax[i].set_ylabel(f" Conc: \n{(2**(Y[i].item())-2): .4f} ng/mL", fontsize=7, fontweight='bold')
 
     
     plt.suptitle(tit1 + '\n ' + tit2, fontsize=18, fontweight='bold')
@@ -38,9 +41,9 @@ def show_images(x, Y, title, nmax=8, iTF=True, imC=True):
     plt.savefig('./figures/' + title + '_' + tit1 + '_' + tit2 + '.png', edgecolor='none')
     plt.show()
 
-def show_batch(dl, title, nmax=8, iTF=True, imC=True):
+def show_batch(dl, title, nmax=8, iTF=True, imC=True, reg=False):
     for images, labels in dl:
-        show_images(images, labels, title, nmax, iTF, imC)
+        show_images(images, labels, title, nmax, iTF, imC, reg)
         break
 
 

@@ -1,3 +1,4 @@
 *.zip
 data/
 /dfq_samp.csv
+/figures/

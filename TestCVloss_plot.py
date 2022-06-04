@@ -15,5 +15,5 @@ def TestCVloss_plot(accuracy_list, train_loss, cv_loss, title):
     for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
         lab.set_fontsize(20)
     fig.suptitle(title, fontsize=24, fontweight='bold')
-    plt.savefig(title + '.png')
+    plt.savefig('./figures/' + title + 'CVaccuracy_TrainCVloss.png')
     plt.show()
