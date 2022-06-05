@@ -6,16 +6,20 @@ import torch.optim as optim
 import matplotlib.pyplot as plt
 from tensorboardX import SummaryWriter
 from CNet import CNet
-from TestAccuracy import TestAcc
 from RDT_trainer import RDT_trainer
 from ImagePlot_helper import show_batch
 from loadQuideldata import loadQuideldata
 from TestPlot_helper import show_testimages
-from TestCVloss_plot import TestCVloss_plot
+
 ## %%
 
-title = 'RDTCNN_Quidel_05_reg_'
-# reg_05: switch to leakyrelu
+title = 'RDTCNN_Quidel_09_reg_'
+# reg_05: switch to leakyrelu(), Lrate:, Mom: .95, Dropout: .4,
+# reg_06: switch to tanh()
+# reg_07: switch to tanh() switched initiallization and adjusting weight_decay
+# reg_08: switch to sigmoid()
+# reg_08: switch back to Leakyrelu(alpha=0.1), .9, Dropout: .4, Lrate: 7.5e-4
+# reg_08: switch back to Leakyrelu(alpha=0.05), .98, Dropout: .5, Lrate: 2.5e-4
 
 # define pytorch device - useful for device-agnostic execution
 torch.cuda.empty_cache()  # clear gpu cache
@@ -26,12 +30,12 @@ device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 reg = True
 
 # define model parameters
-NUM_EPOCHS   = 30   # 20 #90  # original paper
-BATCH_SIZE   = 2**3 #
-DROPOUT      = 0.4
-LR_INIT      = 0.0002
-W_DECAY      = 0.0005   # 0.00005
-MOMENTUM     = 0.95
+NUM_EPOCHS   = 50   # 20 #90  # original paper
+BATCH_SIZE   = 2**2 #
+DROPOUT      = 0.5
+LR_INIT      = 0.00025
+W_DECAY      = 0.00025   # 0.00005
+MOMENTUM     = 0.98
 LR_DECAY     = 0.8
 LR_STEP      = 5
 NUM_CLASSES  = 1  # 12 Dilutions including null & invalid
@@ -43,6 +47,7 @@ TEST_BATCH_SIZE = BATCH_SIZE #128
 train_loader, val_loader, test_loader = loadQuideldata(
                                                         BATCH_SIZE,
                                                         TEST_BATCH_SIZE,
+                                                        # subet=True,
                                                         subet=False,
                                                         regression=reg
                                                         )
@@ -72,7 +77,7 @@ model = CNet(num_classes=NUM_CLASSES, im_dim=IMAGE_DIM).to(device)
 def convert_activation_fn(model):
     for child_name, child in model.named_children():
         if isinstance(child, nn.ReLU):
-            setattr(model, child_name, nn.LeakyReLU(inplace=True))
+            setattr(model, child_name, nn.LeakyReLU(negative_slope=0.05))   # nn.LeakyReLU(inplace=Tru e))
         else:
             convert_activation_fn(child)
 
@@ -112,30 +117,79 @@ error = nn.MSELoss()             # setup for regression
 lr_scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=LR_STEP, gamma=LR_DECAY)
 print('LR Scheduler created')
 
-# load former model and test accuracy
+# # load former model and test accuracy
+# model.load_state_dict(torch.load(CHECKPOINT_DIR+'\\' + title + '_state.pkl'))
+# test_accuracy, test_loss, Yt_labs, Yt_plabs = TestAcc(model, test_loader, error, reg=reg, th=1e-7)
+
+train_loss, cv_loss, accuracy_list = [], [], []
+## %%
+# paramInDict = {
+#                 'model': model,
+#                 'train_loader': train_loader,
+#                 'val_loader': val_loader,
+#                 'optimizer': optimizer,
+#                 'error': error,
+#                 'lr_scheduler': lr_scheduler,
+#                 'tbwriter': tbwriter,
+#                 'train_loss': train_loss,
+#                 'cv_loss': cv_loss,
+#                 'accuracy_list': accuracy_list,
+#                 'NUM_EPOCHS': NUM_EPOCHS,
+#                 'BATCH_SIZE': BATCH_SIZE,
+#                 'VAL_INTERVAL': VAL_INTERVAL,
+#                 'CHECKPOINT_DIR': CHECKPOINT_DIR,
+#                 'title': title,
+#                 'device': device
+#               }
+
+# # train RDTNet
+model, train_loss, cv_loss, accuracy_list, \
+    Y, Y_pred, Yv, Yv_pred = RDT_trainer(model, train_loader, val_loader,
+                                        optimizer, error, lr_scheduler, tbwriter,
+                                        train_loss, cv_loss, accuracy_list,
+                                        NUM_EPOCHS, BATCH_SIZE, VAL_INTERVAL, CHECKPOINT_DIR,
+                                        title, device, th=1e-7, cont_train=False, reg=reg)
+
+# paramOutDict = RDT_trainer(paramInDict, cont_train=False, reg=reg)
+# paramOutDict = RDT_trainer(cont_train=False, reg=reg, paramInDict)
+# %%
+from TestAccuracy import TestAcc
+from TestPlotReg_helper import show_testRegimages
+from TestCVloss_plot import TestCVloss_plot
+
+TestCVloss_plot(accuracy_list, train_loss, cv_loss, title)
+## %%
+# # load former model and test accuracy
 model.load_state_dict(torch.load(CHECKPOINT_DIR+'\\' + title + '_state.pkl'))
 
-test_accuracy, test_loss, Yt_labs, Yt_plabs = TestAcc(model, test_loader, error, reg=reg, th=1e-7)
+# test_accuracy, test_loss = TestAcc(model, test_loader, error, reg=reg)
+show_testRegimages( model, test_loader, error, title, reg=reg)
+## %%
+# test_accuracy, test_loss, Yt_labs, Yt_plabs = TestAcc(model, test_loader, error, reg=reg, th=1e-7)
+
 # %% Full image
-labels = test_loader.dataset.classes
-textstr = '   $n_{samples}$: ' + str(len(Yt_labs)) + '\n$Accuracy$: ' + f'{test_accuracy.item(): .2f} %'
+labels  = test_loader.dataset.classes
+textstr = '     $n_{samples}$: ' + str(len(Yt_labs)) + \
+          '\n  $Accuracy$: ' + f'{test_accuracy.item(): .2f} %' + \
+            '\n$MSE_{test} loss$: ' + f'{test_loss: .5f}'
 fig, ax = plt.subplots(figsize=(12, 12))
 # p1 = plt.scatter(Yt_labs.cpu(), Yt_plabs.cpu(), c=Yt_plabs.cpu(),
 #             linewidths=0.5, edgecolors='k', s=150, cmap='prism', label=labels, alpha=0.25)
 # plt.plot((0, 4), (0, 4), '--', c='c')
-plt.scatter(2**Yt_plabs.cpu()-2, 2**Yt_labs.cpu()-2, c=2**Yt_labs.cpu()-2,
+plt.scatter(2**Yt_plabs.cpu()-2, 2**Yt_labs.cpu()-2, c=np.log2(Yt_labs.cpu()+.1),
             linewidths=0.5, edgecolors='k', s=150, cmap='prism', label=labels, alpha=0.5)
 plt.plot((-1, 11), (-1, 11), '--', c='c')
 ax.set_xlabel('Predicted Value (ng/mL)', fontsize=16, fontweight='bold')
 ax.set_ylabel('True Value (ng/mL)', fontsize=16, fontweight='bold')
 fig.suptitle('Test Set Predictions\nQuidel COVID-19 Dataset\n'+title, fontsize=24, fontweight='bold')
-ax.text(-1, 10, textstr, fontsize=18, fontweight='bold')
+ax.text(-1, 8, textstr, fontsize=18, fontweight='bold')
 for lab in (ax.get_xticklabels() + ax.get_yticklabels()):
     lab.set_fontsize(20)
 # for l1 in labels:
 #     plt.legend([p1], l1)  #, test_loader.dataset.classes)
-plt.show()
 plt.savefig('.\\figures\\TestPredictions' + title + '.png', edgecolor='none')
+plt.show()
+
 # %% Zoomed in on low conc
 labels = test_loader.dataset.classes
 textstr = '   $n_{samples}$: ' + str(len(Yt_labs)) + '\n$Accuracy$: ' + f'{test_accuracy.item(): .2f} %'
@@ -143,12 +197,12 @@ fig, ax = plt.subplots(figsize=(12, 15))
 # p1 = plt.scatter(Yt_labs.cpu(), Yt_plabs.cpu(), c=Yt_plabs.cpu(),
 #             linewidths=0.5, edgecolors='k', s=150, cmap='prism', label=labels, alpha=0.25)
 # plt.plot((0, 4), (0, 4), '--', c='c')
-plt.scatter(2**Yt_plabs.cpu()-2, 2**Yt_labs.cpu()-2, c=Yt_plabs.cpu(),
-            linewidths=0.5, edgecolors='k', s=150, cmap='prism', label=labels, alpha=0.5)
+plt.scatter(2**Yt_plabs.cpu()-2, 2**Yt_labs.cpu()-2, c=np.log2(Yt_labs.cpu()+.1),
+            linewidths=0.5, edgecolors='k', s=150, cmap='prism', label=labels, alpha=0.5)   # 'prism'
 plt.plot((-1, 11), (-1, 11), '--', c='c')
 ax.set_xlabel('Predicted Value (ng/mL)', fontsize=16, fontweight='bold')
 ax.set_ylabel('True Value (ng/mL)', fontsize=16, fontweight='bold')
-ax.set_xlim(-1, 3), ax.set_ylim(-1.5, 5)
+ax.set_xlim(-.04, 1.3), ax.set_ylim(-1.04, 1.3)
 fig.suptitle('Test Set Predictions\nZoom in on Low Concentration\nQuidel COVID-19 Dataset\n' + title + '\n\n',
              fontsize=24, fontweight='bold')
 ax.text(-1, 10, textstr, fontsize=18, fontweight='bold')
@@ -157,13 +211,13 @@ for lab in (ax.get_xticklabels() + ax.get_yticklabels()):
 # for l1 in labels:
 #     plt.legend([p1], l1)  #, test_loader.dataset.classes)
 plt.show()
-# plt.savefig('.\\figures\\TestPredictions' + title + '.png', edgecolor='none')
+plt.savefig('.\\figures\\TestPredictions' + title + 'Zoomed.png', edgecolor='none')
 
 # %%
 threshold = (1e-0, 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10)
 thdict = {}
 for th in  threshold:
-    test_accuracy, test_loss = TestAcc(model, test_loader, error, reg=reg ,th=th)
+    test_accuracy, test_loss, Yt_labs, Yt_plabs = TestAcc(model, test_loader, error, reg=reg, th=th)
     thdict[str(th)] = [test_accuracy.item()]
 
 print(thdict)
@@ -180,44 +234,6 @@ print(thdict)
 #  '1e-09':  [37.810943603515625],
 #  '1e-10':  [37.810943603515625]}
 # %%
-
-train_loss, cv_loss, accuracy_list = [], [], []
-
-paramInDict = {
-                'model': model,
-                'train_loader': train_loader,
-                'val_loader': val_loader,
-                'optimizer': optimizer,
-                'error': error,
-                'lr_scheduler': lr_scheduler,
-                'tbwriter': tbwriter,
-                'train_loss': train_loss,
-                'cv_loss': cv_loss,
-                'accuracy_list': accuracy_list,
-                'NUM_EPOCHS': NUM_EPOCHS,
-                'BATCH_SIZE': BATCH_SIZE,
-                'VAL_INTERVAL': VAL_INTERVAL,
-                'CHECKPOINT_DIR': CHECKPOINT_DIR,
-                'title': title,
-                'device': device
-              }
-
-# train RDTNet
-model, train_loss, cv_loss, accuracy_list, \
-    Y, Y_pred, Yv, Yv_pred = RDT_trainer(model, train_loader, val_loader,
-                                        optimizer, error, lr_scheduler, tbwriter,
-                                        train_loss, cv_loss, accuracy_list,
-                                        NUM_EPOCHS, BATCH_SIZE, VAL_INTERVAL, CHECKPOINT_DIR,
-                                        title, device, cont_train=False, reg=reg)
-
-# paramOutDict = RDT_trainer(paramInDict, cont_train=False, reg=reg)
-# paramOutDict = RDT_trainer(cont_train=False, reg=reg, paramInDict)
-
-
-TestCVloss_plot(accuracy_list, train_loss, cv_loss, title)
-
-test_accuracy, test_loss = TestAcc(model, test_loader, error, reg=reg)
-show_testimages( model, test_loader, error, title, reg=reg)
 
 # %% Continue traing
 accuracy_list, Y, Y_pred, Yv, Yv_pred = RDT_trainer(model, train_loader, val_loader,
@@ -260,63 +276,61 @@ else:
     print(f'Test set MSE loss : {testing_loss}')
     print(f'Test set accuracy : {test_accuracy}')
 
-# %% Imroved version of TestPlotReg_helper.py
-# import torchvision.transforms.functional as tf
-# from scipy import ndimage
-# from regAccuracy import regAcc
-#
-# count = testing_loss = test_correct = 0
-#
-# nx, ny = 1, 8
-#
-# # plt.subplots(nx, ny, figsize=(10, 6))
-#
-# with torch.no_grad():
-#     model.eval()
-#     for Xt, Yt in test_loader:
-#         plt.subplots(nx, ny, figsize=(10, 6))
-#         Xt, Yt = Xt.to(device), Yt.to(device)
-#         # print(Xt.shape, Yt.shape)
-#         Yt_pred = model(Xt.to(device))
-#         # X = invTF(X)
-#         if reg == False:
-#             loss = error(Yt_pred, Yt)
-#         else:
-#             Y_pred_class, test_correct = regAcc(Yt, Yt_pred, test_correct)
-#             loss = error(Yt_pred, Yt)
-#         testing_loss += loss.item()  # *Yt.size(0)
-#
-#         # Compute accuracy
-#         for j, i in enumerate(Yt_pred):
-#             print(j)
-#             plt.subplot(nx, ny, j + 1)
-#             # print(f'before TF: {Xt.shape}')
-#             # Timg = invTF(tf.autocontrast(Xt[j, :, :, :]).squeeze(0))
-#             Timg = ndimage.rotate(tf.autocontrast(Xt[j, :, :, :]).permute(1, 2, 0).cpu().squeeze(0), -90)
-#             # print(f'before TF: {Timg.shape}')
-#             plt.imshow(np.abs(Timg))   # .cpu().permute(1, 2, 0))
-#             if reg == False:  # for classification
-#                 plt.ylabel(f"Actual: {Yt[j].item()}\n  Pred: {torch.argmax(i)}", fontsize=8, fontweight='bold')
-#             else:  # for regression
-#                 if j == 0:
-#                     plt.title(f"Actual: {2 ** Yt[j] - 2: .4f}\n  Pred:"
-#                               f" {2 ** Y_pred_class[j] - 2: .4f}", fontsize=6, fontweight='bold')
-#                 # plt.title(f"Actual: {Yt[j]: .4f}\n  Pred: {Y_pred_class[j]: .4f}", fontsize=6, fontweight='bold')
-#                 plt.title(f"Actual: {2**Yt[j]-2: .4f}\n  Pred: {2**Y_pred_class[j]-2: .4f}", fontsize=6,
-#                           fontweight='bold')
-#             plt.xticks([])
-#             plt.yticks([])
-#         #     if j == (nx * ny - 1):
-#         #         break
-#         # if j == (nx * ny - 1):
-#         #     break
-#
-#         plt.suptitle('Test Image\nConcentration Predictions (ng/mL)\nNormalized + Auto-Contrast', fontsize=18,
-#                      fontweight='bold')
-#         plt.tight_layout()
-#         plt.savefig('./figures/' + title + f'TestImagesReg03.{count}.png', edgecolor='none')
-#         plt.show()
-#         count += 1
+# %% Version of TestPlotReg_helper.py for batch size = 4
+import torchvision.transforms.functional as tf
+from scipy import ndimage
+from regAccuracy import regAcc
+
+count = idx = testing_loss = test_correct = 0
+
+nx, ny = 1, 8
+
+# plt.subplots(nx, ny, figsize=(10, 6))
+
+with torch.no_grad():
+    model.eval()
+    for Xt, Yt in test_loader:
+        if count % 2 == 0:
+            plt.subplots(nx, ny, figsize=(10, 6))
+            idx = 0
+        Xt, Yt = Xt.to(device), Yt.to(device)
+        # print(Xt.shape, Yt.shape)
+        Yt_pred = model(Xt.to(device))
+        # X = invTF(X)
+        if reg == False:
+            loss = error(Yt_pred, Yt)
+        else:
+            Y_pred_class, test_correct = regAcc(Yt, Yt_pred, test_correct, 1e-7)
+            loss = error(Yt_pred, Yt)
+        testing_loss += loss.item()  # *Yt.size(0)
+
+        # Compute accuracy
+        for j, i in enumerate(Yt_pred):
+            plt.subplot(nx, ny, idx + 1)
+            # print(f'before TF: {Xt.shape}')
+            # Timg = invTF(tf.autocontrast(Xt[j, :, :, :]).squeeze(0))
+            Timg = ndimage.rotate(tf.autocontrast(Xt[j, :, :, :]).permute(1, 2, 0).cpu().squeeze(0), -90)
+            # print(f'before TF: {Timg.shape}')
+            plt.imshow(np.abs(Timg))   # .cpu().permute(1, 2, 0))
+            if reg == False:  # for classification
+                plt.ylabel(f"Actual: {Yt[j].item()}\n  Pred: {torch.argmax(i)}", fontsize=8, fontweight='bold')
+            else:  # for regression
+                if j == 0:
+                    plt.title(f"Actual: {2 ** Yt[j] - 2: .4f}\n  Pred:"
+                              f" {2 ** Y_pred_class[j] - 2: .4f}", fontsize=6, fontweight='bold')
+                # plt.title(f"Actual: {Yt[j]: .4f}\n  Pred: {Y_pred_class[j]: .4f}", fontsize=6, fontweight='bold')
+                plt.title(f"Actual: {2**Yt[j]-2: .4f}\n  Pred: {2**Y_pred_class[j]-2: .4f}", fontsize=6,
+                          fontweight='bold')
+            plt.xticks([])
+            plt.yticks([])
+            idx += 1  # index for subplot
+        count += 1    # index for file saving and figure generation
+        if count % 2 == 0:
+            plt.suptitle(title + 'Test Image\nConcentration Predictions (ng/mL)\nNormalized + Auto-Contrast', fontsize=18,
+                         fontweight='bold')
+            plt.tight_layout()
+            plt.savefig('./figures/' + title + f'TestImages.{(count+1)/2}.png', edgecolor='none')
+            plt.show()
 
 # %%
 #  # developing regression accuracy module
@@ -371,11 +385,12 @@ for i in range(len(model_children)):
 print(f"Total convolution layers: {counter}")
 print("conv_layers")
 #%%
+from scipy import ndimage
 outputs = []
 names = []
 processed = []
 
-nx, ny = 4, 4
+nx, ny = 1, 4
 
 # plt.subplots(nx, ny, figsize = (12,12))
 
@@ -420,27 +435,29 @@ with torch.no_grad():
             break
 
 
-#%% plot features from convlayer 1
+# %% plot features from convlayer 1
 nx1 = int(np.floor(np.sqrt(feature_map.shape[0])))
 
-# nx1 = 4
+nx1, ny1 = 2, 8
 
-fig ,ax = plt.subplots(nx1, nx1, figsize = (12,14))
-plt.suptitle('Feature Map from 1st Convolution Layer:\nFist 16 features', fontsize=28, fontweight='bold')
-for q in range(nx1**2):
+fig, ax = plt.subplots(nx1, ny1, figsize = (10,16))
+plt.suptitle('Feature Map from 1st Convolution Layer:\nFist 16 Features', fontsize=28, fontweight='bold')
+plt.savefig('./figures/' + title + f'TestImagesCNNLayer1Features16.png', edgecolor='none')
+for q in range(nx1*ny):
 
-    plt.subplot(nx1, nx1, q+1)
-    #
+    plt.subplot(nx1, ny1, q+1)
+    plt.tight_layout()
 
-    plt.imshow(feature_map[0, q, :, :].squeeze().cpu(), cmap='viridis', interpolation='none')
+    plt.imshow(ndimage.rotate(feature_map[0, q, :, :].squeeze().cpu(), -90), cmap='viridis', interpolation='none')
 
     plt.xticks([])
     plt.yticks([])
 
 plt.tight_layout()
 plt.show()
+plt.savefig('./figures/' + title + f'Feature Map Sample.{0}.png', edgecolor='none')
 
-#%% extra code
+# # %% extra code
 
 for feature_map in outputs:
     print(feature_map.shape)
@@ -454,7 +471,7 @@ for feature_map in outputs:
 for fm in processed:
     print(fm.shape)
 
-#%%
+# # %%
 processed = []
 for feature_map in outputs:
     feature_map = feature_map.squeeze(0)
@@ -466,25 +483,27 @@ for fm in processed:
     print(fm.shape)
 
 
-#%%
+# # %%
+
 nx1 = int(np.floor(np.sqrt(feature_map.shape[0])))
 
-nx1 = 4
+nx1, ny1 = 1, 8
 
-fig ,ax = plt.subplots(nx1, nx1, figsize = (12,14))
-plt.suptitle('Feature Map from 1st Convolution Layer:\nFist 16 features', fontsize=28, fontweight='bold')
-for q in range(nx1**2):
+fig ,ax = plt.subplots(nx1, ny1, figsize = (10,6))
+plt.suptitle(f'Feature Map from 1st Convolution Layer:\n{nx1*ny1} images in first filter of CNN', fontsize=28,
+             fontweight='bold')
+for q in range(nx1*ny1):
 
-    plt.subplot(nx1, nx1, q+1)
+    plt.subplot(nx1, ny1, q+1)
     plt.tight_layout()
 
-    plt.imshow(processed[q], cmap='viridis', interpolation='none')
+    plt.imshow(ndimage.rotate(processed[q], -90), cmap='viridis', interpolation='none')
 
     plt.xticks([])
     plt.yticks([])
 
 plt.show()
+plt.savefig('./figures/' + title + f'TestImagesCNNLayer1Images8.png', edgecolor='none')
 
 
 # %%
-q1.

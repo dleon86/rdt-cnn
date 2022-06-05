@@ -49,6 +49,7 @@ class CNet(nn.Module):
     def _init_weights(self, module):
         if isinstance(module, nn.Conv2d):
             nn.init.kaiming_uniform_(module.weight)
+            # nn.init.xavier_normal_(module.weight)
             if module.bias is not None:
                 module.bias.data.zero_()
         elif isinstance(module, nn.Linear):

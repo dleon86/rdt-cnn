@@ -9,7 +9,7 @@ def RDT_trainer(model, train_loader, val_loader,
                 optimizer, error, lr_scheduler, tbwriter,
                 train_loss, cv_loss, accuracy_list,
                 NUM_EPOCHS, BATCH_SIZE, VAL_INTERVAL, CHECKPOINT_DIR,
-                title, device, cont_train=False, reg=False):
+                title, device, th, cont_train=False, reg=False):
 
 # def RDT_trainer(pind, cont_train=False, reg=False):
 
@@ -48,30 +48,30 @@ def RDT_trainer(model, train_loader, val_loader,
         if epoch > 0:
             lr_scheduler.step()
         for X, Y in train_loader:
-            X, Y = X.to(device), Y.to(device)
+            X, Y = X.to(device), Y.to(device)   # adding 430 (itr2: additional 476) MB to cuda memory
             # break
 
             # calculate the loss
             # model.train()
-            Y_pred = model(X)
+            Y_pred = model(X)   # adding 1318 MB to mem
             if reg==False:
                 loss = error(Y_pred.float(), (Y.float()))   # vrsion for class
             else:
-                Y_pred_class, correct_train = regAcc(Y, Y_pred, correct_train)
+                Y_pred_class, correct_train = regAcc(Y, Y_pred, correct_train, th)
                 loss = error(Y_pred, Y.float()) # vrsn for regres
                 # loss = error(Y_pred_class, Y.float()) # vrsn for regres
                 # loss = error(Y_pred.squeeze(1), Y.float()) # vrsn for regres before accFnct
-            training_loss += loss.item()  # for classification
-            # training_loss += loss.item()  # for regression
+            # training_loss += loss   # .detach()  # for classification
+            training_loss += loss.item()  # for regression
 
             # update the parameters
             # with torch.autograd.set_detect_anomaly(True):
-            optimizer.zero_grad()
+            optimizer.zero_grad()  # adds to memory 262 Mb
             loss.backward()  # retain_graph=True)
-            # loss.backward(retain_graph=True)
+            # loss.backward(retain_graph=False)   # adding 956 MB to mem
 
             # update weights
-            optimizer.step()
+            optimizer.step()   # removing 466 MB
 
             count1 += 1
             count2 += 1
@@ -85,11 +85,11 @@ def RDT_trainer(model, train_loader, val_loader,
                         # print('Ground truth', Y[0:24].cpu().detach(), '\nprediction : ',preds[0:24].cpu().detach())
                         accuracy = torch.sum(preds == Y)
                     else:
-                        _, accuracy = regAcc(Y, Y_pred, correct_train_spot)
+                        _, accuracy = regAcc(Y, Y_pred, correct_train_spot, th)
 
-                    print('Epoch: {} \tStep: {} \tLoss: {:.5f} \tAcc: {}'
+                    print('Epoch: {} \tStep: {} \tLoss: {:.5f} \tAcc: {} %'
                           .format(epoch + 1 + (cont - 1) * NUM_EPOCHS, total_steps, loss.item(),
-                                  accuracy.item() / BATCH_SIZE))  # epoch+1
+                                  100 * accuracy.item() / BATCH_SIZE))  # epoch+1
                     tbwriter.add_scalar('loss', loss.item(), total_steps)
                     tbwriter.add_scalar('accuracy', accuracy.item() / BATCH_SIZE, total_steps)
 
@@ -123,7 +123,7 @@ def RDT_trainer(model, train_loader, val_loader,
         if (epoch + 1) % VAL_INTERVAL == 0:
             print('Starting Cross Validation...')
             total_Vsteps = 1
-            CVcorrect = tot = count4 = 0
+            CVcorrect = count4 = 0    # = tot
             with torch.no_grad():
                 model.eval()
                 for Xv, Yv in val_loader:
@@ -136,30 +136,20 @@ def RDT_trainer(model, train_loader, val_loader,
                     if reg == False:  # for classification
                         CVloss = error(Yv_pred, Yv)
                     else:   # for regression
-                        Yv_pred_class, CVcorrect = regAcc(Yv, Yv_pred, CVcorrect)
+                        Yv_pred_class, CVcorrect = regAcc(Yv, Yv_pred, CVcorrect, th)
                         CVloss = error(Yv_pred, Yv.float())  # vrsn for regres
-                        # CVloss = error(Yv_pred_class, Yv.float())  # vrsn for regres
-                        # CVloss = error(Yv_pred.squeeze(1), Yv.float())
                     cving_loss += CVloss.item()
 
-                    # Compute accuracy
-                    for j, i in enumerate(Yv_pred):
-                        # if torch.argmax(i) == Yv[j]:
-                        #     CVcorrect += 1
-
-                        tot += 1
-
-                    accuracy_list.append(100 * CVcorrect.item() / tot)
-                    # accuracy_list.append(round(100 * CVcorrect.item() / tot, 1))
+                    accuracy_list.append(100 * CVcorrect.item() / len(Yv_pred))
 
                     # log the information and add to tensorboard
-                    if total_Vsteps % 10 == 0:
+                    if total_Vsteps % 10 == 0:  # debugging
                         with torch.no_grad():
                             # _, CVpreds = torch.max(Yv_pred, 1)
                             # CVaccuracy = torch.sum(CVpreds == Yv)
-                            CVaccuracy = 100 * CVcorrect.item() / tot
+                            CVaccuracy = 100 * CVcorrect.item() / len(Yv_pred)
 
-                            print('Epoch: {} \tCVStep: {} \tCVLoss: {:.4f} \tCVAcc: {}'
+                            print('Epoch: {} \tCVStep: {} \tCVLoss: {:.4f} \tCVAcc: {} %'
                                   .format(epoch + 1 + (cont - 1) * NUM_EPOCHS, total_Vsteps, CVloss.item(),
                                           CVaccuracy))  # epoch+1
                                           # CVaccuracy.item() / BATCH_SIZE))  # epoch+1
@@ -173,7 +163,7 @@ def RDT_trainer(model, train_loader, val_loader,
             cving_loss = cving_loss / len(val_loader.sampler)
             cv_loss.append(cving_loss)
             print(f"Validation Loss: {cving_loss: .5f}")
-            print(f"Validation Accuracy: {CVcorrect / tot * 100: .4f} %")  # epoch
+            print(f"Validation Accuracy: {CVcorrect / len(Yv_pred) * 100: .4f} %")  # epoch
             if epoch != 0:
                 TestCVloss_plot(accuracy_list, train_loss, cv_loss, title + f'{epoch+1}')
 
@@ -192,6 +182,7 @@ def RDT_trainer(model, train_loader, val_loader,
             torch.save(state, checkpoint_path)
             torch.save(model.state_dict(), checkpoint_path2)
             cv_loss_min = cving_loss
+    return(model, train_loss, cv_loss, accuracy_list, Y, Y_pred, Yv, Yv_pred)
 
     # paramOutDict = {
     #     'model': model,
@@ -209,4 +200,3 @@ def RDT_trainer(model, train_loader, val_loader,
     #     'cv_loss_min': cv_loss_min
     # }
 
-    return model, train_loss, cv_loss, accuracy_list, Y, Y_pred, Yv, Yv_pred

@@ -1,3 +1,5 @@
+import random
+
 import torch
 import numpy as np
 import pandas as pd
@@ -131,22 +133,32 @@ def loadQuideldata(BATCH_SIZE, TEST_BATCH_SIZE, subet=False, regression=False):
 
     print('Datasets created')
 
+    # # print the seed value # pytorch.org/docs/master/notes/randomness.html#dataloader
+    def seed_worker(worker_id):
+        worker_seed = torch.initial_seed() % 2**32
+        np.random.seed(worker_seed)
+        random.seed(worker_seed)
+
+
+    g = torch.Generator()
+    g.manual_seed(58008)
+    # print('Used seed : {}'.format(seed))
     dataloader = data.DataLoader(
         dataset,
+        batch_size=BATCH_SIZE,
+        drop_last=True,
         shuffle=True,
         pin_memory=True,
-        num_workers=12,   # 3,
-        drop_last=True,
-        batch_size=BATCH_SIZE
+        num_workers= 12,   # 3,
+        worker_init_fn=seed_worker,  # added these
+        generator=g,                 #  two lines last
     )
+
     print('Dataloader created')
 
-    # # print the seed value
-    seed = torch.initial_seed()
-    print('Used seed : {}'.format(seed))
-
-    # set up for validation set
-    np.random.seed(seed=seed)
+    #
+    # # set up for validation set
+    # np.random.seed(seed)
     idx = list(range(len(dataset)))
     np.random.shuffle(idx)
     # split 20% of training set for validation and test set

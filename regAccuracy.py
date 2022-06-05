@@ -18,12 +18,12 @@ def regAcc(Y, Y_pred, correct, th):
                            np.log2(10/2**9+2),
                            np.log2(1),
                            ))
-    Y_true.requires_grad=True
+    # Y_true.requires_grad=True
 
     for i in range(len(Y_pred)):
         Y_pred_class[i] = Y_true[torch.argmin(torch.abs(Y_true-Y_pred[i]))]
 
-    correct += ((Y - Y_pred_class) <= th).sum()
+    correct += (torch.abs(Y - Y_pred_class) <= th).sum()
 
     return Y_pred_class, correct
 

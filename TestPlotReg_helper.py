@@ -13,7 +13,7 @@ invTF = transforms.Compose([
                             ])
 
 def show_testRegimages( model, test_loader, error, title='RDT_Q_test_images', nx=1, ny=8, reg=False,
-                     device=torch.device('cuda' if torch.cuda.is_available() else 'cpu')):
+                     th=1e-8, device=torch.device('cuda' if torch.cuda.is_available() else 'cpu')):
     # print(next(iter(test_loader)))
 
     count = testing_loss = test_correct = 0
@@ -28,7 +28,7 @@ def show_testRegimages( model, test_loader, error, title='RDT_Q_test_images', nx
             if reg == False:
                 loss = error(Yt_pred, Yt)
             else:
-                Y_pred_class, test_correct = regAcc(Yt, Yt_pred, test_correct)
+                Y_pred_class, test_correct = regAcc(Yt, Yt_pred, test_correct, th)
                 loss = error(Yt_pred, Yt)
             testing_loss += loss.item()  # *Yt.size(0)
 
@@ -59,7 +59,7 @@ def show_testRegimages( model, test_loader, error, title='RDT_Q_test_images', nx
             plt.suptitle('Test Image\nConcentration Predictions (ng/mL)\nNormalized + Auto-Contrast', fontsize=18,
                          fontweight='bold')
             plt.tight_layout()
-            plt.savefig('./figures/' + title + f'TestImagesReg03.{count}.png', edgecolor='none')
+            plt.savefig('./figures/' + title + f'TestImages.{count}.png', edgecolor='none')
             plt.show()
             count += 1
 
