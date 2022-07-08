@@ -23,7 +23,8 @@ def TestAcc(model, test_loader, error, reg=False, th=1e-8,
             if reg == False:
                 testing_loss += error(Yt_pred, Yt).item()
                 # loss = error(Yt_pred, Yt)
-                test_correct += (torch.argmax(Yt_pred.cpu(), dim=1) == Yt).sum()
+                test_correct += (torch.argmax(Yt_pred, dim=1) == Yt).sum()
+                # test_correct += (torch.argmax(Yt_pred.cpu(), dim=1) == Yt.cpu()).sum()
             else:
                 Y_pred_class, test_correct = regAcc(Yt, Yt_pred, test_correct, th)   #train_correct
                 testing_loss += error(Yt_pred, Yt.float()).item()

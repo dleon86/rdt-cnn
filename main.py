@@ -13,7 +13,10 @@ from TestPlot_helper import show_testimages
 
 ## %%
 
+# title = 'RDTCNN_Quidel_04_class_'
 title = 'RDTCNN_Quidel_09_reg_'
+# title = 'RDTCNN_Quidel_09_reg_'
+# title = 'RDTCNN_Quidel_03_state_e19'
 # reg_05: switch to leakyrelu(), Lrate:, Mom: .95, Dropout: .4,
 # reg_06: switch to tanh()
 # reg_07: switch to tanh() switched initiallization and adjusting weight_decay
@@ -27,21 +30,26 @@ device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 # device = torch.device('cpu')
 
 # choose classification (reg=False) or regression
+# reg = False   #True
 reg = True
 
 # define model parameters
-NUM_EPOCHS   = 50   # 20 #90  # original paper
+NUM_EPOCHS   = 40   # 20 #90  # original paper
 BATCH_SIZE   = 2**2 #
-DROPOUT      = 0.5
+DROPOUT      = 0.4
 LR_INIT      = 0.00025
-W_DECAY      = 0.00025   # 0.00005
-MOMENTUM     = 0.98
+W_DECAY      = 0.00005   # 0.00005
+MOMENTUM     = 0.95
 LR_DECAY     = 0.8
 LR_STEP      = 5
-NUM_CLASSES  = 1  # 12 Dilutions including null & invalid
 VAL_INTERVAL = 1
 DEVICE_IDS   = [0]  # GPUs to use
 TEST_BATCH_SIZE = BATCH_SIZE #128
+
+if reg == False:
+    NUM_CLASSES  = 12  # 12 Dilutions including null & invalid
+else:
+    NUM_CLASSES  = 1
 
 # prepare csv files of data
 train_loader, val_loader, test_loader = loadQuideldata(
@@ -110,8 +118,10 @@ optimizer = optim.SGD(params=model.parameters(), lr=LR_INIT, weight_decay=W_DECA
 print('Optimizer created')
 
 # create loss function
-# error = nn.CrossEntropyLoss()  # setup for classification
-error = nn.MSELoss()             # setup for regression
+if reg == False:
+    error = nn.CrossEntropyLoss()  # setup for classification
+else:
+    error = nn.MSELoss()             # setup for regression
 
 # multiply LR by 1 / 10 after every 30 epochs
 lr_scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=LR_STEP, gamma=LR_DECAY)
@@ -143,12 +153,12 @@ train_loss, cv_loss, accuracy_list = [], [], []
 #               }
 
 # # train RDTNet
-model, train_loss, cv_loss, accuracy_list, \
-    Y, Y_pred, Yv, Yv_pred = RDT_trainer(model, train_loader, val_loader,
-                                        optimizer, error, lr_scheduler, tbwriter,
-                                        train_loss, cv_loss, accuracy_list,
-                                        NUM_EPOCHS, BATCH_SIZE, VAL_INTERVAL, CHECKPOINT_DIR,
-                                        title, device, th=1e-7, cont_train=False, reg=reg)
+# model, train_loss, cv_loss, accuracy_list, \
+#     Y, Y_pred, Yv, Yv_pred = RDT_trainer(model, train_loader, val_loader,
+#                                         optimizer, error, lr_scheduler, tbwriter,
+#                                         train_loss, cv_loss, accuracy_list,
+#                                         NUM_EPOCHS, BATCH_SIZE, VAL_INTERVAL, CHECKPOINT_DIR,
+#                                         title, device, th=1e-7, cont_train=False, reg=reg)
 
 # paramOutDict = RDT_trainer(paramInDict, cont_train=False, reg=reg)
 # paramOutDict = RDT_trainer(cont_train=False, reg=reg, paramInDict)
@@ -157,15 +167,17 @@ from TestAccuracy import TestAcc
 from TestPlotReg_helper import show_testRegimages
 from TestCVloss_plot import TestCVloss_plot
 
-TestCVloss_plot(accuracy_list, train_loss, cv_loss, title)
+# TestCVloss_plot(accuracy_list, train_loss, cv_loss, title)
 ## %%
 # # load former model and test accuracy
+# model.load_state_dict(torch.load(CHECKPOINT_DIR+'\\' + title + '.pkl'))
 model.load_state_dict(torch.load(CHECKPOINT_DIR+'\\' + title + '_state.pkl'))
+# model.load_state_dict(torch.load(CHECKPOINT_DIR+'\\' + title + 'state.pkl'))
 
 # test_accuracy, test_loss = TestAcc(model, test_loader, error, reg=reg)
-show_testRegimages( model, test_loader, error, title, reg=reg)
+# show_testRegimages( model, test_loader, error, title, reg=reg)
 ## %%
-# test_accuracy, test_loss, Yt_labs, Yt_plabs = TestAcc(model, test_loader, error, reg=reg, th=1e-7)
+test_accuracy, test_loss, Yt_labs, Yt_plabs = TestAcc(model, test_loader, error, reg=reg, th=1e-7)
 
 # %% Full image
 labels  = test_loader.dataset.classes
@@ -192,7 +204,10 @@ plt.show()
 
 # %% Zoomed in on low conc
 labels = test_loader.dataset.classes
-textstr = '   $n_{samples}$: ' + str(len(Yt_labs)) + '\n$Accuracy$: ' + f'{test_accuracy.item(): .2f} %'
+textstr = '     $n_{samples}$: ' + str(len(Yt_labs)) + \
+          '\n  $Accuracy$: ' + f'{test_accuracy.item(): .2f} %' + \
+            '\n$MSE_{test} loss$: ' + f'{test_loss: .5f}'
+
 fig, ax = plt.subplots(figsize=(12, 15))
 # p1 = plt.scatter(Yt_labs.cpu(), Yt_plabs.cpu(), c=Yt_plabs.cpu(),
 #             linewidths=0.5, edgecolors='k', s=150, cmap='prism', label=labels, alpha=0.25)
@@ -202,16 +217,16 @@ plt.scatter(2**Yt_plabs.cpu()-2, 2**Yt_labs.cpu()-2, c=np.log2(Yt_labs.cpu()+.1)
 plt.plot((-1, 11), (-1, 11), '--', c='c')
 ax.set_xlabel('Predicted Value (ng/mL)', fontsize=16, fontweight='bold')
 ax.set_ylabel('True Value (ng/mL)', fontsize=16, fontweight='bold')
-ax.set_xlim(-.04, 1.3), ax.set_ylim(-1.04, 1.3)
+ax.set_xlim(-1.05, .7), ax.set_ylim(-1.04, .7)
 fig.suptitle('Test Set Predictions\nZoom in on Low Concentration\nQuidel COVID-19 Dataset\n' + title + '\n\n',
              fontsize=24, fontweight='bold')
-ax.text(-1, 10, textstr, fontsize=18, fontweight='bold')
+ax.text(-1, .5, textstr, fontsize=18, fontweight='bold')
 for lab in (ax.get_xticklabels() + ax.get_yticklabels()):
     lab.set_fontsize(20)
 # for l1 in labels:
 #     plt.legend([p1], l1)  #, test_loader.dataset.classes)
-plt.show()
 plt.savefig('.\\figures\\TestPredictions' + title + 'Zoomed.png', edgecolor='none')
+plt.show()
 
 # %%
 threshold = (1e-0, 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10)
@@ -438,7 +453,7 @@ with torch.no_grad():
 # %% plot features from convlayer 1
 nx1 = int(np.floor(np.sqrt(feature_map.shape[0])))
 
-nx1, ny1 = 2, 8
+nx1, ny1 = 1, 4
 
 fig, ax = plt.subplots(nx1, ny1, figsize = (10,16))
 plt.suptitle('Feature Map from 1st Convolution Layer:\nFist 16 Features', fontsize=28, fontweight='bold')
@@ -448,16 +463,17 @@ for q in range(nx1*ny):
     plt.subplot(nx1, ny1, q+1)
     plt.tight_layout()
 
-    plt.imshow(ndimage.rotate(feature_map[0, q, :, :].squeeze().cpu(), -90), cmap='viridis', interpolation='none')
+    plt.imshow(ndimage.rotate(feature_map[0, q+12, :, :].squeeze(0).cpu(), -90), cmap='viridis', interpolation='none')
+    # plt.imshow(ndimage.rotate(feature_map[0, q, :, :].squeeze(0).cpu(), -90), cmap='viridis', interpolation='none')
 
     plt.xticks([])
     plt.yticks([])
 
 plt.tight_layout()
+plt.savefig('./figures/' + title + f'Feature Map Sample.{32}.png', edgecolor='none')
 plt.show()
-plt.savefig('./figures/' + title + f'Feature Map Sample.{0}.png', edgecolor='none')
 
-# # %% extra code
+# %% extra code
 
 for feature_map in outputs:
     print(feature_map.shape)

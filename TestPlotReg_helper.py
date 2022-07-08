@@ -41,7 +41,7 @@ def show_testRegimages( model, test_loader, error, title='RDT_Q_test_images', nx
                 # print(f'before TF: {Timg.shape}')
                 plt.imshow(np.abs(Timg))  # .cpu().permute(1, 2, 0))
                 if reg == False:  # for classification
-                    plt.ylabel(f"Actual: {Yt[j].item()}\n  Pred: {torch.argmax(i)}", fontsize=8, fontweight='bold')
+                    plt.title(f"Actual: {Yt[j].item()}\n  Pred: {torch.argmax(i)}", fontsize=8, fontweight='bold')
                 else:  # for regression
                     if j == 0:
                         plt.title(f"Actual: {2 ** Yt[j] - 2: .4f}\n  Pred:"

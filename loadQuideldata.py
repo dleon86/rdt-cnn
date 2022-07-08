@@ -149,7 +149,7 @@ def loadQuideldata(BATCH_SIZE, TEST_BATCH_SIZE, subet=False, regression=False):
         drop_last=True,
         shuffle=True,
         pin_memory=True,
-        num_workers= 12,   # 3,
+        num_workers= 16,   # 3,
         worker_init_fn=seed_worker,  # added these
         generator=g,                 #  two lines last
     )

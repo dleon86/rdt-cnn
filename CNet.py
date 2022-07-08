@@ -54,7 +54,8 @@ class CNet(nn.Module):
                 module.bias.data.zero_()
         elif isinstance(module, nn.Linear):
             # nn.init.kaiming_normal_(module.weight)
-            nn.init.xavier_normal_(module.weight)
+            # nn.init.xavier_normal_(module.weight)  # didn't work well for classification, vanishing w's
+            nn.init.xavier_uniform_(module.weight)
             if module.bias is not None:
                 module.bias.data.zero_()
 

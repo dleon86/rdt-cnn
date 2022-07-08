@@ -41,7 +41,6 @@ def RDT_trainer(model, train_loader, val_loader,
     total_steps += 1
     cont += 1
     for epoch in tqdm(range(NUM_EPOCHS), ascii=True):
-        print('space')
         training_loss = cving_loss = correct_train = 0
         count2 = 0
         model.train()
@@ -55,7 +54,7 @@ def RDT_trainer(model, train_loader, val_loader,
             # model.train()
             Y_pred = model(X)   # adding 1318 MB to mem
             if reg==False:
-                loss = error(Y_pred.float(), (Y.float()))   # vrsion for class
+                loss = error(Y_pred, (Y))   # vrsion for class
             else:
                 Y_pred_class, correct_train = regAcc(Y, Y_pred, correct_train, th)
                 loss = error(Y_pred, Y.float()) # vrsn for regres
@@ -81,7 +80,8 @@ def RDT_trainer(model, train_loader, val_loader,
                 correct_train_spot = 0
                 with torch.no_grad():
                     if reg == False:
-                        _, preds = torch.max(Y_pred)
+                        preds = torch.argmax(Y_pred, dim=1)
+                        # _, preds = torch.max(Y_pred)
                         # print('Ground truth', Y[0:24].cpu().detach(), '\nprediction : ',preds[0:24].cpu().detach())
                         accuracy = torch.sum(preds == Y)
                     else:
@@ -135,19 +135,24 @@ def RDT_trainer(model, train_loader, val_loader,
                     Yv_pred = model(Xv)
                     if reg == False:  # for classification
                         CVloss = error(Yv_pred, Yv)
+                        cving_loss += CVloss.item()
+                        accuracy_list.append(100 * CVcorrect / len(Yv_pred))
                     else:   # for regression
                         Yv_pred_class, CVcorrect = regAcc(Yv, Yv_pred, CVcorrect, th)
                         CVloss = error(Yv_pred, Yv.float())  # vrsn for regres
-                    cving_loss += CVloss.item()
+                        cving_loss += CVloss.item()
+                        accuracy_list.append(100 * CVcorrect.item() / len(Yv_pred))
 
-                    accuracy_list.append(100 * CVcorrect.item() / len(Yv_pred))
 
                     # log the information and add to tensorboard
                     if total_Vsteps % 10 == 0:  # debugging
                         with torch.no_grad():
                             # _, CVpreds = torch.max(Yv_pred, 1)
                             # CVaccuracy = torch.sum(CVpreds == Yv)
-                            CVaccuracy = 100 * CVcorrect.item() / len(Yv_pred)
+                            if reg == False:
+                                CVaccuracy = 100 * CVcorrect / len(Yv_pred)
+                            else:
+                                CVaccuracy = 100 * CVcorrect.item() / len(Yv_pred)
 
                             print('Epoch: {} \tCVStep: {} \tCVLoss: {:.4f} \tCVAcc: {} %'
                                   .format(epoch + 1 + (cont - 1) * NUM_EPOCHS, total_Vsteps, CVloss.item(),
