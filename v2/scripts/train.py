@@ -6,8 +6,16 @@ Usage:
 """
 
 import argparse
+import os
 import platform
 import sys
+
+# Load .env if python-dotenv is available
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 import numpy as np
 import torch
@@ -116,12 +124,20 @@ def main():
 
     # ---- K-fold CV on trainval pool ----
     trainval_targets = all_targets[trainval_indices]
-    skf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=seed)
 
     fold_results = []
     base_experiment_name = config.get('experiment', {}).get('name', 'experiment')
 
-    for fold_idx, (fold_train_idx, fold_val_idx) in enumerate(skf.split(trainval_indices, trainval_targets)):
+    if n_folds <= 1:
+        # Simple 80/20 train/val split (no cross-validation)
+        n_folds = 1
+        val_size = int(0.2 * len(trainval_indices))
+        fold_splits = [(np.arange(val_size, len(trainval_indices)), np.arange(val_size))]
+    else:
+        skf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=seed)
+        fold_splits = list(skf.split(trainval_indices, trainval_targets))
+
+    for fold_idx, (fold_train_idx, fold_val_idx) in enumerate(fold_splits):
         print(f"\n{'='*60}")
         print(f"Fold {fold_idx + 1}/{n_folds}")
         print(f"{'='*60}")

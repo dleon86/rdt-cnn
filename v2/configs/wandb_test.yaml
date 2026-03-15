@@ -1,0 +1,24 @@
+_base_: "base.yaml"
+
+experiment:
+  name: "wandb_connectivity_test"
+  description: "Quick 1-fold, 3-epoch test to verify W&B logging"
+
+model:
+  backbone: "cnet"
+  pretrained: false
+  label_mode: "regression"
+  dropout: 0.4
+
+training:
+  num_epochs: 3
+  batch_size: 16
+  k_folds: 1
+  early_stopping_patience: 10
+
+data:
+  num_workers: 0
+
+wandb:
+  enabled: true
+  project: "rdt-cnn-v2"

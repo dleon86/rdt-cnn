@@ -1,0 +1,29 @@
+_base_: "base.yaml"
+
+experiment:
+  name: "resnet18_ordinal_quick"
+  description: "ResNet-18 CORAL ordinal — 1-fold quick comparison"
+
+model:
+  backbone: "resnet18"
+  pretrained: true
+  label_mode: "ordinal"
+  dropout: 0.3
+  freeze_epochs: 5
+
+training:
+  num_epochs: 50
+  batch_size: 16
+  k_folds: 1
+  early_stopping_patience: 10
+
+data:
+  num_workers: 0
+
+optimizer:
+  lr: 0.0001
+  lr_backbone: 0.00001
+
+wandb:
+  enabled: true
+  project: "rdt-cnn-v2"
