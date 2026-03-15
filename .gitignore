@@ -2,3 +2,8 @@
 /data/
 /dfq_samp.csv
 /figures/
+.env
+__pycache__/
+*.pyc
+venv_rdt/
+wandb/
