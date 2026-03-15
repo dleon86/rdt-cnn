@@ -7,3 +7,9 @@ __pycache__/
 *.pyc
 venv_rdt/
 wandb/
+wandb_old_logs/
+.idea/
+.claude/
+models/
+*.pptx
+*.pdf
