@@ -62,10 +62,10 @@ def main():
     # ---- Data config ----
     data_cfg = config['data']
     dataset_csv = data_cfg['dataset_csv']
-    label_mode = data_cfg.get('label_mode', 'classification')
+    label_mode = config.get('model', {}).get('label_mode', 'classification')
     image_size = tuple(data_cfg.get('image_size', [224, 896]))
     test_split = data_cfg.get('test_split', 0.15)
-    n_folds = config.get('training', {}).get('n_folds', 5)
+    n_folds = config.get('training', {}).get('k_folds', config.get('training', {}).get('n_folds', 5))
     batch_size = config.get('training', {}).get('batch_size', 16)
 
     # num_workers: use config value, but default to 0 on Windows

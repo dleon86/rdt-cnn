@@ -33,7 +33,7 @@ class Trainer:
     def __init__(self, config: dict, device: str = 'cuda', checkpoint_dir: Optional[str] = None):
         self.config = config
         self.device = torch.device(device)
-        self.label_mode = config['data']['label_mode']
+        self.label_mode = config['model']['label_mode']
 
         # Build model
         model_cfg = config['model']

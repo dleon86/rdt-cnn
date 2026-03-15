@@ -10,11 +10,11 @@ def _make_config():
     return {
         'experiment': {'name': 'smoke_test'},
         'data': {
-            'label_mode': 'regression',
             'image_size': [32, 64],
         },
         'model': {
             'backbone': 'cnet',
+            'label_mode': 'regression',
             'pretrained': False,
             'dropout': 0.1,
             'freeze_epochs': 0,

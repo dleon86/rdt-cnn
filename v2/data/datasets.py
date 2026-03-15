@@ -68,10 +68,12 @@ class RDTDataset(Dataset):
         # Resize to (H, W); PIL.resize takes (W, H)
         image = image.resize((self.image_size[1], self.image_size[0]), Image.BILINEAR)
 
+        # Apply augmentation transforms (on PIL image) if provided
         if self.transform is not None:
             image = self.transform(image)
-        else:
-            # Default: convert to tensor [0, 1]
+
+        # Convert PIL to tensor [0, 1]
+        if not isinstance(image, torch.Tensor):
             image = torch.from_numpy(np.array(image)).permute(2, 0, 1).float() / 255.0
 
         # --- Label ---
