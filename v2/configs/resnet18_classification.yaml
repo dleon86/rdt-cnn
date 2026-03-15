@@ -1,0 +1,13 @@
+_base_: "base.yaml"
+experiment:
+  name: "resnet18_classification"
+  description: "ResNet-18 pretrained with classification head"
+model:
+  backbone: "resnet18"
+  pretrained: true
+  label_mode: "classification"
+  dropout: 0.3
+  freeze_epochs: 5
+optimizer:
+  lr: 0.0001
+  lr_backbone: 0.00001

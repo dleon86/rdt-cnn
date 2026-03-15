@@ -1,0 +1,13 @@
+_base_: "base.yaml"
+experiment:
+  name: "cnet_regression_baseline"
+  description: "Original CNet with improved preprocessing — regression baseline"
+model:
+  backbone: "cnet"
+  pretrained: false
+  label_mode: "regression"
+  dropout: 0.4
+training:
+  num_epochs: 40
+optimizer:
+  lr: 0.0001

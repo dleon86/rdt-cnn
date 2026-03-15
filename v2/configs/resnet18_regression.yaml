@@ -1,0 +1,13 @@
+_base_: "base.yaml"
+experiment:
+  name: "resnet18_regression"
+  description: "ResNet-18 pretrained with regression head (HuberLoss)"
+model:
+  backbone: "resnet18"
+  pretrained: true
+  label_mode: "regression"
+  dropout: 0.3
+  freeze_epochs: 5
+optimizer:
+  lr: 0.0001
+  lr_backbone: 0.00001

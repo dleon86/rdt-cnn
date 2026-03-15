@@ -1,0 +1,35 @@
+data:
+  labels_csv: "data/preprocessed_quidel_images/dfq_labels.csv"
+  images_csv: "data/preprocessed_quidel_images/processed_images.csv"
+  image_size: [224, 896]
+  test_split: 0.2
+  num_workers: 2
+
+training:
+  batch_size: 16
+  num_epochs: 50
+  early_stopping_patience: 10
+  grad_clip: 1.0
+  k_folds: 5
+  seed: 42
+
+optimizer:
+  name: "adamw"
+  lr: 0.0001
+  weight_decay: 0.00005
+
+scheduler:
+  name: "reduce_on_plateau"
+  factor: 0.5
+  patience: 5
+  min_lr: 0.000001
+
+augmentation:
+  horizontal_flip: true
+  rotation_degrees: 5
+  brightness: 0.2
+  contrast: 0.2
+
+wandb:
+  project: "rdt-cnn-v2"
+  enabled: true
