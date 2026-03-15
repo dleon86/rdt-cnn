@@ -55,14 +55,9 @@ class CNetBackbone(nn.Module):
         self.layer2 = ResidualBlock(64, 128, stride=2)
         self.layer3 = ResidualBlock(128, 128, stride=2)
 
-        # Calculate flattened feature dimension with a dummy forward pass
-        with torch.no_grad():
-            dummy = torch.zeros(1, 3, image_size[0], image_size[1])
-            x = self.initial(dummy)
-            x = self.layer1(x)
-            x = self.layer2(x)
-            x = self.layer3(x)
-            self._out_features = x.numel() // x.size(0)
+        # Adaptive pooling reduces spatial dims to 1x1, giving fixed 128-d output
+        self.pool = nn.AdaptiveAvgPool2d((1, 1))
+        self._out_features = 128
 
     @property
     def out_features(self) -> int:
@@ -73,6 +68,7 @@ class CNetBackbone(nn.Module):
         x = self.layer1(x)
         x = self.layer2(x)
         x = self.layer3(x)
+        x = self.pool(x)
         x = x.view(x.size(0), -1)
         return x
 
