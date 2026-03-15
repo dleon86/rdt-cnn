@@ -9,24 +9,23 @@ from v2.data.constants import NUM_DILUTION_CLASSES, NUM_ALL_CLASSES, dilution_to
 from v2.data.datasets import RDTDataset
 
 
-# Paths relative to project root
-LABELS_CSV = os.path.join("data", "preprocessed_quidel_images", "dfq_labels.csv")
-IMAGES_CSV = os.path.join("data", "preprocessed_quidel_images", "processed_images.csv")
+# Path to aligned dataset CSV (relative to project root)
+DATASET_CSV = os.path.join("data", "preprocessed_quidel_images", "aligned_dataset.csv")
 
 
 @pytest.fixture(scope="module")
 def clf_dataset():
-    return RDTDataset(LABELS_CSV, IMAGES_CSV, label_mode="classification")
+    return RDTDataset(DATASET_CSV, label_mode="classification")
 
 
 @pytest.fixture(scope="module")
 def reg_dataset():
-    return RDTDataset(LABELS_CSV, IMAGES_CSV, label_mode="regression")
+    return RDTDataset(DATASET_CSV, label_mode="regression")
 
 
 @pytest.fixture(scope="module")
 def ord_dataset():
-    return RDTDataset(LABELS_CSV, IMAGES_CSV, label_mode="ordinal")
+    return RDTDataset(DATASET_CSV, label_mode="ordinal")
 
 
 # ------------------------------------------------------------------

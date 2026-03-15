@@ -61,8 +61,7 @@ def main():
 
     # ---- Data config ----
     data_cfg = config['data']
-    labels_csv = data_cfg['labels_csv']
-    images_csv = data_cfg['images_csv']
+    dataset_csv = data_cfg['dataset_csv']
     label_mode = data_cfg.get('label_mode', 'classification')
     image_size = tuple(data_cfg.get('image_size', [224, 896]))
     test_split = data_cfg.get('test_split', 0.15)
@@ -80,15 +79,13 @@ def main():
     # ---- Create datasets ----
     # Two dataset instances: one with augmentation (for train), one without (for val/test)
     train_dataset = RDTDataset(
-        labels_csv=labels_csv,
-        images_csv=images_csv,
+        dataset_csv=dataset_csv,
         label_mode=label_mode,
         transform=train_transform,
         image_size=image_size,
     )
     val_dataset = RDTDataset(
-        labels_csv=labels_csv,
-        images_csv=images_csv,
+        dataset_csv=dataset_csv,
         label_mode=label_mode,
         transform=val_transform,
         image_size=image_size,

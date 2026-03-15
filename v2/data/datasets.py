@@ -23,12 +23,18 @@ class RDTDataset(Dataset):
       - classification: integer dilution class (0..12), dtype torch.long
       - regression: log2(concentration + 0.001), dtype torch.float32
       - ordinal: K-1 binary vector where label[k] = 1 if dilution_idx > k
+
+    Args:
+        dataset_csv: Path to aligned CSV with columns:
+            processed_path, dilution, concentration_ngml, log2_concentration
+        label_mode: One of 'classification', 'regression', 'ordinal'.
+        transform: Optional torchvision transform to apply to images.
+        image_size: Tuple (H, W) to resize images to.
     """
 
     def __init__(
         self,
-        labels_csv: str,
-        images_csv: str,
+        dataset_csv: str,
         label_mode: str = "classification",
         transform=None,
         image_size=(224, 896),
@@ -40,32 +46,10 @@ class RDTDataset(Dataset):
         self.transform = transform
         self.image_size = image_size  # (H, W)
 
-        # --- Load labels (no header, single column of ints 0-12) ---
-        labels_df = pd.read_csv(labels_csv, header=None)
-        self.all_labels = labels_df.iloc[:, 0].astype(int).tolist()
-
-        # --- Load image paths ---
-        images_df = pd.read_csv(images_csv)
-        if "processed_path" in images_df.columns:
-            self.all_image_paths = images_df["processed_path"].astype(str).tolist()
-        else:
-            self.all_image_paths = images_df.iloc[:, 0].astype(str).tolist()
-
-        # --- Alignment ---
-        # Labels and images CSVs may have different row counts.
-        # Truncate to the shorter length so indices align.
-        n_labels = len(self.all_labels)
-        n_images = len(self.all_image_paths)
-        n = min(n_labels, n_images)
-        if n_labels != n_images:
-            import warnings
-            warnings.warn(
-                f"Label count ({n_labels}) != image count ({n_images}). "
-                f"Truncating to {n} samples. Alignment may be incorrect — "
-                f"this will be fixed in a later step."
-            )
-        self.labels = self.all_labels[:n]
-        self.image_paths = self.all_image_paths[:n]
+        # --- Load aligned dataset ---
+        df = pd.read_csv(dataset_csv)
+        self.image_paths = df["processed_path"].astype(str).tolist()
+        self.labels = df["dilution"].astype(int).tolist()
 
         # targets attribute stores dilution indices (for stratified splitting)
         self.targets = list(self.labels)
