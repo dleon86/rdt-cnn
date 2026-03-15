@@ -1,19 +1,59 @@
 import matplotlib.pyplot as plt
-import numpy as np
+import os
+plt.ion()  # Turn on interactive mode
 
 def TestCVloss_plot(accuracy_list, train_loss, cv_loss, title):
-    fig, (ax1, ax2) = plt.subplots(2, figsize=(16, 12))  # , sharex=True)
-    ax1.plot(np.arange(1, len(accuracy_list) + 1), accuracy_list, linewidth=2)
-    ax1.set_ylabel("Validation Accuracy", fontsize=14, fontweight='bold')
-    ax1.set_xlabel("Iterations", fontsize=22, fontweight='bold')
-    ax2.plot(np.arange(1, len(train_loss) + 1), train_loss, linewidth=2, c='r',
-             label='Training Loss')  # (cont)*epochs+1
-    ax2.plot(np.arange(1, len(cv_loss) + 1), cv_loss, linewidth=2, c='g', label='Validation Loss')
-    ax2.set_ylabel("Training/CV Loss", fontsize=14, fontweight='bold')
-    ax2.set_xlabel("Epochs", fontsize=22, fontweight='bold')
-    ax2.legend(fontsize=22)
-    for lab in (ax1.get_xticklabels() + ax1.get_yticklabels() + ax2.get_xticklabels() + ax2.get_yticklabels()):
-        lab.set_fontsize(20)
-    fig.suptitle(title, fontsize=24, fontweight='bold')
-    plt.savefig('./figures/' + title + 'CVaccuracy_TrainCVloss.png')
+    """
+    Plot and save training metrics
+    Args:
+        accuracy_list: List of accuracy values
+        train_loss: List of training loss values
+        cv_loss: List of cross-validation loss values
+        title: Title for the plot
+    """
+    # Create figures directory if it doesn't exist
+    figures_dir = './figures'
+    os.makedirs(figures_dir, exist_ok=True)
+    
+    # Create new figure if it doesn't exist, otherwise clear and reuse
+    try:
+        fig = plt.figure(1)  # Use figure 1 consistently
+        plt.clf()  # Clear the figure
+    except:
+        fig = plt.figure(1, figsize=(8, 12))  # Adjust size for 1 column, 2 rows
+    
+    # Ensure figure is visible
+    plt.figure(1)  # Make this the active figure
+    
+    # Create subplots with 1 column and 2 rows
+    ax1 = fig.add_subplot(211)  # 2 rows, 1 column, first subplot
+    ax2 = fig.add_subplot(212)  # 2 rows, 1 column, second subplot
+    
+    # Plot data
+    ax1.clear()  # Clear previous plots
+    ax2.clear()
+    
+    ax1.plot(train_loss, 'b-', label='Training Loss')
+    ax1.plot(cv_loss, 'r-', label='Validation Loss')
+    ax1.set_xlabel('Epoch')
+    ax1.set_ylabel('Loss')
+    ax1.legend()
+    ax1.grid(True)
+    
+    ax2.plot(accuracy_list, 'g-')
+    ax2.set_xlabel('Epoch')
+    ax2.set_ylabel('Accuracy')
+    ax2.grid(True)
+    
+    plt.suptitle(title)
+    plt.tight_layout()
+    
+    # Save the figure
+    save_path = os.path.join(figures_dir, f'{title}_training_progress.png')
+    plt.savefig(save_path)
+    
+    # Force display update
     plt.show()
+    plt.pause(0.1)  # Small pause to allow the plot to update
+
+    return fig

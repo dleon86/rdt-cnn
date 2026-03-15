@@ -1,177 +1,173 @@
-import random
-
 import torch
 import numpy as np
 import pandas as pd
 from torch.utils import data
-from torch.utils.data.sampler import SubsetRandomSampler
+from torch.utils.data.sampler import SubsetRandomSampler, WeightedRandomSampler
 from RDTDataset_helper import RDTDataset
-from transform_helper import trform
+from sklearn.model_selection import StratifiedShuffleSplit
+import logging
 
-def loadQuideldata(BATCH_SIZE, TEST_BATCH_SIZE, subet=False, regression=False):
-    # prep the transforms
-    transform = trform()
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-    # #%% Loading full dataset
-    df = pd.read_csv('data\\2022-05-uw-photos-metadata.csv')  # , sep=',')
-    set = ['uw-quidel-covid-2021']
-    dfq = df[df['project_id'].isin(set)].reset_index()  # choose only quidel data
-    col_id = list(dfq.columns)
+def create_weighted_sampler(dataset):
+    """Create a weighted sampler for imbalanced dataset (Classification Only)"""
+    targets = torch.tensor(dataset.targets, dtype=torch.long)
+    
+    if not torch.all(targets >= 0):
+        raise ValueError("Targets contain negative values, which are invalid for bincount.")
+    
+    class_counts = torch.bincount(targets)
+    
+    if len(class_counts) == 0:
+        raise ValueError("No classes found in targets.")
+    
+    class_weights = 1. / class_counts.float()
+    sample_weights = class_weights[targets]
+    return WeightedRandomSampler(sample_weights, len(sample_weights))
 
-    # fix mislabeled data
-    dfq.loc[dfq['rdt_id'] == '124121', 'rdt_id'] = "121"
-    dfq.loc[dfq['rdt_id'] == '.214', 'rdt_id'] = "214"
+def loadQuideldata(BATCH_SIZE, TEST_BATCH_SIZE, subset=False, regression=False):
+    """
+    Load preprocessed Quidel dataset with all necessary preprocessing steps
+    """
+    # Load original metadata and path mapping
+    df = pd.read_csv('data\\2022-05-uw-photos-metadata.csv')
+    path_mapping = pd.read_csv('data\\preprocessed_quidel_images\\processed_images.csv')
+    
+    # Filter for quidel project and merge with path mapping
+    dfq = df[df['project_id'].isin(['uw-quidel-covid-2021'])].reset_index(drop=True)
+    dfq = dfq.merge(path_mapping, left_on='photo_uid', right_on='original_path', how='left')
+    
+    # Clean 'rdt_id' by stripping whitespace
+    dfq['rdt_id'] = dfq['rdt_id'].astype(str).str.strip()
+    
+    # Store original length of dfq
+    original_len = len(dfq)
+    logger.info(f"Original dataset size: {original_len}")
+    
+    # Remove problematic rdt_ids (46, 47)
+    problematic_ids = ['46', '47']
+    logger.info("Rows with problematic rdt_id (46, 47) and their surrounding entries:")
+    logger.info(dfq[dfq['rdt_id'].isin(['45', '46', '47', '48'])][['rdt_id', 'notes']])
+    
+    to_remove = dfq[
+        (dfq['rdt_id'].isin(problematic_ids)) & 
+        (~dfq['notes'].str.contains('replace', case=False, na=False))
+    ]
 
-    # set the invalid dilution value to 11
-    invset = ['false']
-    dfq.loc[dfq['control_line'].isin(invset), 'dilution'] = 11
+    rows_removed = len(to_remove)
+    logger.info(f"Rows to be removed: {rows_removed}")
+    
+    if rows_removed != 10:
+        raise ValueError(f"Expected to remove exactly 10 rows, but removed {rows_removed} rows.")
+    
+    # Clean up control line labels
+    control_line_map = {
+        'true': 'positive',
+        'false': 'negative',
+        'saturated': 'positive'
+    }
+    dfq['control_line'] = dfq['control_line'].map(control_line_map).fillna(dfq['control_line'])
+    
+    # Remove the problematic rows and filter for valid tests
+    dfq = dfq.drop(to_remove.index).reset_index(drop=True)
+    df_valid = dfq[dfq['control_line'] == 'positive'].reset_index(drop=True)
+    
+    logger.info(f"Dataset size after filtering: {len(df_valid)}")
 
-    # this is for loading the full dataset
-    if subet==False and regression==False:
-        # mute this if you want to do subset (samp)
-        dfq = dfq[['dilution', 'photo_uid']]
-        dfq['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  # './qwork/'
-        dfq['photo_uid'] = dfq['loc'] + dfq['photo_uid']
-        dfq = dfq.drop(['loc'], axis=1)
-        dfq['dilution'] = dfq['dilution'].values
-        dfq.to_csv('.\\dfq_labels.csv', columns=['dilution'], index=False, header=None)
-        dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
+    # Create concentration mapping (ng/mL)
+    concentration_map = {
+        0: 0.0,       # negative control
+        1: 10.0,      # 10 ng/mL
+        2: 5.0,       # 5 ng/mL
+        3: 2.5,       # 2.5 ng/mL
+        4: 1.25,      # 1.25 ng/mL
+        5: 0.625,     # 0.625 ng/mL
+        6: 0.3125,    # 0.3125 ng/mL
+        7: 0.156,     # 0.156 ng/mL
+        8: 0.078,     # 0.078 ng/mL
+        9: 0.0195,    # 0.0195 ng/mL
+        10: 0.009765625  # 0.009765625 ng/mL
+    }
 
-        dataset = RDTDataset(annotations_file='dfq_labels.csv', img_dir='dfq_impath.csv', transform=transform)
+    # Handle subset case if needed
+    if subset and not regression:
+        if len(df_valid) < 512:
+            raise ValueError("Not enough samples to create a subset of 512.")
+        rind = np.random.choice(len(df_valid), 512, replace=False)
+        df_valid = df_valid.iloc[rind]
+        logger.info(f"Creating subset of size: {len(df_valid)}")
 
-    elif subet==True and regression==False:
-        # separate subset of data for figuring out dataloader
-        dfq_samp = dfq.iloc[:256]
-
-        rind = np.random.randint(0, 2000, 512)
-
-        # # mute this if you want to do full set (above)
-        dfq_samp = dfq.iloc[rind]
-        dfq_samp = dfq_samp[['dilution', 'photo_uid']]
-        dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  #'./qwork/'
-        dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
-        dfq_samp = dfq_samp.drop(['loc'], axis=1)
-        dfq_samp['dilution'] = dfq_samp['dilution'].values   #.astype(str)
-        dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
-        dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
-
-        dataset = RDTDataset(annotations_file='dfq_samp_labels.csv', img_dir='dfq_samp_impath.csv', transform=transform)
-
-    elif subet == True and regression == True:
-        # print('Warning, no data prepared for this situation!!!') # invalid statement, remove later
-        dfq_samp = dfq.iloc[:256]
-
-        rind = np.random.randint(0, 2000, 512)
-        dfq_samp = dfq.iloc[rind]
-        dfq_samp = dfq_samp[['dilution', 'photo_uid']]
-        dfq_samp['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  # './qwork/'
-        dfq_samp['photo_uid'] = dfq_samp['loc'] + dfq_samp['photo_uid']
-        dfq_samp = dfq_samp.drop(['loc'], axis=1)
-        dfq_samp['dilution'] = dfq_samp['dilution'].values  # .astype(str)
-        # dfq_samp.to_csv('.\\dfq_samp_labels.csv', columns=['dilution'], index=False, header=None)
-        # dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
-
-        dfq_samp.loc[(dfq['dilution'] == 0), 'dilution_reg_log'] = np.log2(2)
-        dfq_samp.loc[(dfq['dilution'] == 1), 'dilution_reg_log'] = np.log2(10 / 2 ** 0 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 2), 'dilution_reg_log'] = np.log2(10 / 2 ** 1 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 3), 'dilution_reg_log'] = np.log2(10 / 2 ** 2 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 4), 'dilution_reg_log'] = np.log2(10 / 2 ** 3 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 5), 'dilution_reg_log'] = np.log2(10 / 2 ** 4 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 7), 'dilution_reg_log'] = np.log2(10 / 2 ** 5 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 6), 'dilution_reg_log'] = np.log2(10 / 2 ** 6 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 8), 'dilution_reg_log'] = np.log2(10 / 2 ** 7 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 9), 'dilution_reg_log'] = np.log2(10 / 2 ** 8 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 10), 'dilution_reg_log'] = np.log2(10 / 2 ** 9 + 2)
-        dfq_samp.loc[(dfq['dilution'] == 11), 'dilution_reg_log'] = np.log2(1)
-
-        dfq_samp.to_csv('.\\dfq_samp_labels_regression.csv', columns=['dilution_reg_log'], index=False, header=None)
-        dfq_samp.to_csv('.\\dfq_samp_impath.csv', columns=['photo_uid'], index=False, header=None)
-
-        dataset = RDTDataset(annotations_file='dfq_samp_labels_regression.csv', img_dir='dfq_samp_impath.csv',
-                             transform=transform)
-
-    else:
-        # mute this if you want to do subset (samp)
-        dfq = dfq[['dilution', 'photo_uid']]
-        dfq['loc'] = 'data\\2022-05-uw-quidel-covid-2021\\'  # './qwork/'
-        dfq['photo_uid'] = dfq['loc'] + dfq['photo_uid']
-        dfq = dfq.drop(['loc'], axis=1)
-        dfq['dilution'] = dfq['dilution'].values
-        dfq['dilution_reg'] = dfq['dilution'].values
-
-        # dfq.loc[(dfq['dilution'] == 0), 'dilution_reg_log'] = np.log2(2)
-        # dfq.loc[(dfq['dilution'] == 1), 'dilution_reg_log'] = np.log2(12)
-        # dfq.loc[(dfq['dilution'] == 2), 'dilution_reg_log'] = np.log2(7)
-        # dfq.loc[(dfq['dilution'] == 3), 'dilution_reg_log'] = np.log2(3.5)
-        # dfq.loc[(dfq['dilution'] == 4), 'dilution_reg_log'] = np.log2(3.25)
-        # dfq.loc[(dfq['dilution'] == 5), 'dilution_reg_log'] = np.log2(2.625)
-        # dfq.loc[(dfq['dilution'] == 6), 'dilution_reg_log'] = np.log2(2.3125)
-        # dfq.loc[(dfq['dilution'] == 7), 'dilution_reg_log'] = np.log2(2.15625)
-        # dfq.loc[(dfq['dilution'] == 8), 'dilution_reg_log'] = np.log2(2.078125)
-        # dfq.loc[(dfq['dilution'] == 9), 'dilution_reg_log'] = np.log2(2.0390625)
-        # dfq.loc[(dfq['dilution'] == 10), 'dilution_reg_log'] = np.log2(2.01953125)
-        # dfq.loc[(dfq['dilution'] == 11), 'dilution_reg_log'] = np.log2(1)
-
-        dfq.loc[(dfq['dilution'] == 0), 'dilution_reg_log'] = np.log2(2)
-        dfq.loc[(dfq['dilution'] == 1), 'dilution_reg_log'] = np.log2(10/2**0+2)
-        dfq.loc[(dfq['dilution'] == 2), 'dilution_reg_log'] = np.log2(10/2**1+2)
-        dfq.loc[(dfq['dilution'] == 3), 'dilution_reg_log'] = np.log2(10/2**2+2)
-        dfq.loc[(dfq['dilution'] == 4), 'dilution_reg_log'] = np.log2(10/2**3+2)
-        dfq.loc[(dfq['dilution'] == 5), 'dilution_reg_log'] = np.log2(10/2**4+2)
-        dfq.loc[(dfq['dilution'] == 7), 'dilution_reg_log'] = np.log2(10/2**5+2)
-        dfq.loc[(dfq['dilution'] == 6), 'dilution_reg_log'] = np.log2(10/2**6+2)
-        dfq.loc[(dfq['dilution'] == 8), 'dilution_reg_log'] = np.log2(10/2**7+2)
-        dfq.loc[(dfq['dilution'] == 9), 'dilution_reg_log'] = np.log2(10/2**8+2)
-        dfq.loc[(dfq['dilution'] == 10), 'dilution_reg_log'] = np.log2(10/2**9+2)
-        dfq.loc[(dfq['dilution'] == 11), 'dilution_reg_log'] = np.log2(1)
-
-        dfq.to_csv('.\\dfq_labels_regression.csv', columns=['dilution_reg_log'], index=False, header=None)
-        dfq.to_csv('.\\dfq_impath.csv', columns=['photo_uid'], index=False, header=None)
-
-        dataset = RDTDataset(annotations_file='dfq_labels_regression.csv', img_dir='dfq_impath.csv',
-                             transform=transform)
-
-    print('Datasets created')
-
-    # # print the seed value # pytorch.org/docs/master/notes/randomness.html#dataloader
-    def seed_worker(worker_id):
-        worker_seed = torch.initial_seed() % 2**32
-        np.random.seed(worker_seed)
-        random.seed(worker_seed)
-
-
-    g = torch.Generator()
-    g.manual_seed(58008)
-    # print('Used seed : {}'.format(seed))
-    dataloader = data.DataLoader(
-        dataset,
-        batch_size=BATCH_SIZE,
-        drop_last=True,
-        shuffle=True,
-        pin_memory=True,
-        num_workers= 16,   # 3,
-        worker_init_fn=seed_worker,  # added these
-        generator=g,                 #  two lines last
+    # Map photo paths to processed image paths
+    df_valid['processed_path'] = df_valid['photo_uid'].apply(
+        lambda x: path_mapping.get(f'data\\2022-05-uw-quidel-covid-2021\\{x}')
     )
 
-    print('Dataloader created')
+    # Save labels and image paths
+    df_valid[['dilution']].to_csv('.\\data\\preprocessed_quidel_images\\dfq_labels.csv', index=False, header=None)
+    
+    # Save processed paths correctly
+    df_valid[['processed_path']].to_csv('.\\data\\preprocessed_quidel_images\\dfq_impath.csv', 
+                                      index=False, 
+                                      header=['processed_path'])  # Keep the header
 
-    #
-    # # set up for validation set
-    # np.random.seed(seed)
-    idx = list(range(len(dataset)))
-    np.random.shuffle(idx)
-    # split 20% of training set for validation and test set
-    split = int(np.floor(0.2 * len(dataset)))
-    cv_samp    = SubsetRandomSampler(idx[:int(split / 2)])
-    test_samp  = SubsetRandomSampler(idx[int(split / 2):split])
-    train_samp = SubsetRandomSampler(idx[split:])
+    class RDTDatasetWithConversion(RDTDataset):
+        def __init__(self, annotations_file, img_dir, regression=False, concentration_map=None):
+            super().__init__(annotations_file, img_dir, regression=regression)
+            self.regression = regression
+            self.concentration_map = concentration_map
+            
+            # Store dilution values for weighted sampling
+            self.targets = self.img_labels.iloc[:, 0].values
+            
+        def __getitem__(self, idx):
+            image, dilution_label = super().__getitem__(idx)
+            
+            if self.regression and self.concentration_map is not None:
+                # Convert dilution to concentration for regression
+                concentration = self.concentration_map[int(dilution_label)]
+                # Add small constant before log transform
+                epsilon = 0.001
+                log_concentration = np.log2(concentration + epsilon)
+                return image, torch.tensor(log_concentration, dtype=torch.float32)
+            
+            return image, dilution_label
 
-    # Use Data Loader
-    train_loader = torch.utils.data.DataLoader(dataloader.dataset, sampler=train_samp, batch_size=BATCH_SIZE)
-    val_loader   = torch.utils.data.DataLoader(dataloader.dataset, sampler=cv_samp, batch_size=BATCH_SIZE)
-    test_loader  = torch.utils.data.DataLoader(dataloader.dataset, sampler=test_samp, batch_size=TEST_BATCH_SIZE)
+    # Create dataset with conversion capability
+    dataset = RDTDatasetWithConversion(
+        annotations_file='.\\data\\preprocessed_quidel_images\\dfq_labels.csv',
+        img_dir='.\\data\\preprocessed_quidel_images\\dfq_impath.csv',
+        regression=regression,
+        concentration_map=concentration_map
+    )
 
-    print('Dataloaders created')
+    # Stratified split using dilution classes
+    stratify_labels = df_valid['dilution']
+    sss = StratifiedShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+    train_idx, temp_idx = next(sss.split(np.zeros(len(df_valid)), stratify_labels))
+    
+    # Split temp_idx into validation and test
+    val_idx = temp_idx[:len(temp_idx)//2]
+    test_idx = temp_idx[len(temp_idx)//2:]
+    
+    logger.info(f"Train size: {len(train_idx)}, Val size: {len(val_idx)}, Test size: {len(test_idx)}")
 
+    # Always use weighted sampling for training split
+    sample_weights = create_weighted_sampler(dataset).weights
+    train_sampler = WeightedRandomSampler(
+        weights=sample_weights[train_idx],
+        num_samples=len(train_idx)
+    )
+    
+    val_sampler = SubsetRandomSampler(val_idx)
+    test_sampler = SubsetRandomSampler(test_idx)
+    
+    # Create data loaders
+    train_loader = data.DataLoader(dataset, sampler=train_sampler, batch_size=BATCH_SIZE)
+    val_loader = data.DataLoader(dataset, sampler=val_sampler, batch_size=BATCH_SIZE)
+    test_loader = data.DataLoader(dataset, sampler=test_sampler, batch_size=TEST_BATCH_SIZE)
+    
+    logger.info('Dataloaders created')
+    
     return train_loader, val_loader, test_loader

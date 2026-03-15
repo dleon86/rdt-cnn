@@ -2,31 +2,56 @@ import torch
 import numpy as np
 
 
-def regAcc(Y, Y_pred, correct, th):
-    # Y.to(device='cuda')
-    Y_pred_class = torch.zeros_like(Y_pred)
-    Y_true = torch.cuda.DoubleTensor((np.log2(2),
-                           np.log2(10/2**0+2),
-                           np.log2(10/2**1+2),
-                           np.log2(10/2**2+2),
-                           np.log2(10/2**3+2),
-                           np.log2(10/2**4+2),
-                           np.log2(10/2**5+2),
-                           np.log2(10/2**6+2),
-                           np.log2(10/2**7+2),
-                           np.log2(10/2**8+2),
-                           np.log2(10/2**9+2),
-                           np.log2(1),
-                           ))
-    # Y_true.requires_grad=True
+def regAcc(Y, Y_pred, correct, relative_threshold=0.2):  # 20% relative error threshold
+    """
+    Calculate accuracy for regression predictions using relative error
+    Args:
+        Y: Ground truth values
+        Y_pred: Predicted values
+        correct: Running count of correct predictions
+        relative_threshold: Maximum allowed relative error (default 20%)
+    """
+    # Calculate relative error: |pred - true| / (|true| + epsilon)
+    relative_error = torch.abs(Y_pred - Y) / (torch.abs(Y) + 1e-8)
+    
+    # Count predictions with relative error below threshold as correct
+    correct += torch.sum(relative_error <= relative_threshold).item()
+    
+    return Y_pred, correct
 
-    for i in range(len(Y_pred)):
-        Y_pred_class[i] = Y_true[torch.argmin(torch.abs(Y_true-Y_pred[i]))]
 
-    correct += (torch.abs(Y - Y_pred_class) <= th).sum()
+def regAccBatch(Y, Y_pred, relative_threshold=0.2):
+    """
+    Calculate accuracy for a batch, returns accuracy percentage
+    Args:
+        Y: Ground truth values
+        Y_pred: Predicted values
+        relative_threshold: Maximum allowed relative error (default 20%)
+    Returns:
+        accuracy: Percentage of correct predictions
+    """
+    relative_error = torch.abs(Y_pred - Y) / (torch.abs(Y) + 1e-8)
+    correct = torch.sum(relative_error <= relative_threshold).item()
+    total = Y.size(0)
+    return (correct / total) * 100
 
-    return Y_pred_class, correct
 
+def print_accuracy_stats(Y, Y_pred):
+    """
+    Print detailed accuracy statistics at different thresholds
+    """
+    thresholds = [0.1, 0.2, 0.3, 0.4, 0.5]  # 10%, 20%, 30%, 40%, 50% relative error
+    print("\nAccuracy at different relative error thresholds:")
+    for threshold in thresholds:
+        acc = regAccBatch(Y, Y_pred, threshold)
+        print(f"Threshold {threshold*100}%: {acc:.2f}% accurate")
+    
+    # Print error statistics
+    relative_error = torch.abs(Y_pred - Y) / (torch.abs(Y) + 1e-8)
+    print("\nError Statistics:")
+    print(f"Mean relative error: {torch.mean(relative_error)*100:.2f}%")
+    print(f"Median relative error: {torch.median(relative_error)*100:.2f}%")
+    print(f"Std relative error: {torch.std(relative_error)*100:.2f}%")
 
     # torch.abs(torch.diff(Y_true[1:-1]))
     #
