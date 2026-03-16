@@ -116,7 +116,16 @@ def preprocess_all_images(metadata_csv='data/2022-05-uw-photos-metadata.csv',
 
     # Process each image
     print(f"Processing {len(dfq)} images...")
+    # Validate that every project_id has a matching entry in image_base_dirs
+    missing_keys = set(project_ids) - set(image_base_dirs.keys())
+    if missing_keys:
+        raise ValueError(
+            f"image_base_dirs is missing entries for project_id(s): {missing_keys}. "
+            f"Available keys: {list(image_base_dirs.keys())}"
+        )
+
     for idx, row in tqdm(dfq.iterrows(), total=len(dfq)):
+        img_path = "unknown"
         try:
             img_path = row['photo_uid']
             # Look up the correct base directory for this project
@@ -187,13 +196,6 @@ if __name__ == "__main__":
         metadata_csv='data/2022-05-uw-photos-metadata.csv',
         output_dir=config['output_dir'],
         image_dim=(200, 800),
-        project_ids=config['project_ids'],
-        image_base_dirs=config['image_base_dirs'],
-    )
-
-    create_path_mapping(
-        metadata_csv='data/2022-05-uw-photos-metadata.csv',
-        output_dir=config['output_dir'],
         project_ids=config['project_ids'],
         image_base_dirs=config['image_base_dirs'],
     )
