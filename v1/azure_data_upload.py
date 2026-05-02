@@ -2,7 +2,7 @@ import os
 import glob
 from azure.storage.blob import BlobServiceClient, BlobClient, ContainerClient
 
-connection_string = 'REDACTED_CONNECTION_STRING'
+connection_string = os.environ.get('AZURE_STORAGE_CONNECTION_STRING', '')  # key removed — set via environment variable
 container_name = 'leon-cnnlfa-data'
 
 # Create a BlobServiceClient object
