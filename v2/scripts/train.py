@@ -197,7 +197,7 @@ def main():
             'test_loss': test_loss,
             'test_accuracy': test_accuracy,
             'test_metrics': test_metrics,
-            'best_val_loss': trainer.best_val_loss,
+            'best_val_metric': trainer.best_val_metric,
         })
 
     # ---- Summary ----
@@ -211,7 +211,7 @@ def main():
         accuracies.append(acc)
         print(f"  Fold {result['fold']}: accuracy={acc:.4f}, "
               f"test_loss={result['test_loss']:.4f}, "
-              f"best_val_loss={result['best_val_loss']:.4f}")
+              f"best_val_within1={result['best_val_metric']:.4f}")
 
     avg_acc = np.mean(accuracies)
     std_acc = np.std(accuracies)
