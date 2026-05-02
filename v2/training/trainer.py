@@ -57,13 +57,13 @@ class Trainer:
             weight_decay=opt_cfg.get('weight_decay', 1e-4),
         )
 
-        # Scheduler
+        # Scheduler — mode='max' because we step on within_1_accuracy
         sched_cfg = config.get('scheduler', {})
         self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             self.optimizer,
-            mode='min',
+            mode='max',
             factor=sched_cfg.get('factor', 0.5),
-            patience=sched_cfg.get('patience', 5),
+            patience=sched_cfg.get('patience', 8),
         )
 
         # Metrics
@@ -79,17 +79,17 @@ class Trainer:
         self.checkpoint_dir = Path(checkpoint_dir)
         self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
-        # Early stopping state
-        self.best_val_loss = float('inf')
+        # Early stopping + checkpoint state (criterion: max within_1_accuracy)
+        self.best_val_metric = 0.0
         training_cfg = config.get('training', {})
-        self.patience = training_cfg.get('patience', 10)
+        self.patience = training_cfg.get('early_stopping_patience', 15)
         self.patience_counter = 0
 
         # Freeze/unfreeze schedule
         self.freeze_epochs = model_cfg.get('freeze_epochs', 0)
 
         # Training settings
-        self.num_epochs = training_cfg.get('epochs', 50)
+        self.num_epochs = training_cfg.get('num_epochs', 75)
         self.grad_clip = training_cfg.get('grad_clip', 1.0)
         self.experiment_name = config.get('experiment', {}).get('name', 'experiment')
 
@@ -133,17 +133,18 @@ class Trainer:
                             {'params': self.model.head.parameters(), 'lr': lr_head},
                         ], weight_decay=self.config.get('optimizer', {}).get('weight_decay', 1e-4))
                         self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-                            self.optimizer, mode='min',
+                            self.optimizer, mode='max',
                             factor=self.config.get('scheduler', {}).get('factor', 0.5),
-                            patience=self.config.get('scheduler', {}).get('patience', 5),
+                            patience=self.config.get('scheduler', {}).get('patience', 8),
                         )
 
             # Train and validate
             train_loss = self._train_epoch(train_loader, self.grad_clip)
             val_loss, metrics = self._validate(val_loader)
 
-            # Scheduler step
-            self.scheduler.step(val_loss)
+            # Scheduler step on within_1_accuracy (mode='max')
+            val_metric = metrics.get('within_1_accuracy', metrics.get('exact_accuracy', 0.0))
+            self.scheduler.step(val_metric)
 
             # Current LR
             current_lr = self.optimizer.param_groups[0]['lr']
@@ -172,12 +173,12 @@ class Trainer:
                 f"LR: {current_lr:.6f} | {metric_str}"
             )
 
-            # Checkpoint if improved
-            if val_loss < self.best_val_loss:
-                self.best_val_loss = val_loss
+            # Checkpoint + early stopping on within_1_accuracy
+            if val_metric > self.best_val_metric:
+                self.best_val_metric = val_metric
                 self.patience_counter = 0
                 self._save_checkpoint(epoch, val_loss, metrics)
-                print(f"  -> New best val_loss: {val_loss:.4f}, checkpoint saved")
+                print(f"  -> New best within_1_accuracy: {val_metric:.2f}%, checkpoint saved")
             else:
                 self.patience_counter += 1
                 if self.patience_counter >= self.patience:

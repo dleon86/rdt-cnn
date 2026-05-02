@@ -6,8 +6,8 @@ data:
 
 training:
   batch_size: 16
-  num_epochs: 50
-  early_stopping_patience: 10
+  num_epochs: 75
+  early_stopping_patience: 15
   grad_clip: 1.0
   k_folds: 5
   seed: 42
