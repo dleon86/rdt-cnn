@@ -95,12 +95,13 @@ class Trainer:
 
     def _build_head(self, in_features: int, config: dict) -> nn.Module:
         dropout = config['model'].get('dropout', 0.3)
+        num_classes = config['model'].get('num_classes', 12)
         if self.label_mode == 'classification':
-            return ClassificationHead(in_features, 12, dropout=dropout)
+            return ClassificationHead(in_features, num_classes, dropout=dropout)
         elif self.label_mode == 'regression':
             return RegressionHead(in_features, dropout=dropout)
         elif self.label_mode == 'ordinal':
-            return OrdinalHead(in_features, 12, dropout=dropout)
+            return OrdinalHead(in_features, num_classes, dropout=dropout)
         else:
             raise ValueError(f"Unknown label_mode: {self.label_mode}")
 

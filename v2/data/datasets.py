@@ -38,6 +38,7 @@ class RDTDataset(Dataset):
         label_mode: str = "classification",
         transform=None,
         image_size=(224, 896),
+        num_classes=None,
     ):
         assert label_mode in ("classification", "regression", "ordinal"), (
             f"Unknown label_mode: {label_mode}"
@@ -53,6 +54,12 @@ class RDTDataset(Dataset):
 
         # targets attribute stores dilution indices (for stratified splitting)
         self.targets = list(self.labels)
+
+        # Number of classes: use provided value or infer from data
+        if num_classes is not None:
+            self.num_classes = num_classes
+        else:
+            self.num_classes = max(self.labels) + 1
 
         # Class metadata
         self.classes = CLASS_NAMES
@@ -87,7 +94,7 @@ class RDTDataset(Dataset):
             )
         elif self.label_mode == "ordinal":
             # K-1 binary vector: label[k] = 1 if dilution_idx > k
-            K = NUM_DILUTION_CLASSES
+            K = self.num_classes
             label = torch.zeros(K - 1, dtype=torch.float32)
             for k in range(K - 1):
                 if dilution_idx > k:
@@ -107,12 +114,12 @@ class RDTDataset(Dataset):
         Returns tensor of shape (NUM_ALL_CLASSES,).
         """
         targets_t = torch.tensor(self.targets, dtype=torch.long)
-        counts = torch.bincount(targets_t, minlength=NUM_ALL_CLASSES).float()
+        counts = torch.bincount(targets_t, minlength=self.num_classes).float()
         # Avoid division by zero for classes not present
         counts = counts.clamp(min=1.0)
         weights = 1.0 / counts
-        # Normalise so they sum to NUM_ALL_CLASSES
-        weights = weights * (NUM_ALL_CLASSES / weights.sum())
+        # Normalise so they sum to num_classes
+        weights = weights * (self.num_classes / weights.sum())
         return weights
 
     def get_sample_weights(self) -> torch.Tensor:

@@ -71,6 +71,7 @@ def main():
     data_cfg = config['data']
     dataset_csv = data_cfg['dataset_csv']
     label_mode = config.get('model', {}).get('label_mode', 'classification')
+    num_classes = config.get('model', {}).get('num_classes', 12)
     image_size = tuple(data_cfg.get('image_size', [224, 896]))
     test_split = data_cfg.get('test_split', 0.15)
     n_folds = config.get('training', {}).get('k_folds', config.get('training', {}).get('n_folds', 5))
@@ -91,12 +92,14 @@ def main():
         label_mode=label_mode,
         transform=train_transform,
         image_size=image_size,
+        num_classes=num_classes,
     )
     val_dataset = RDTDataset(
         dataset_csv=dataset_csv,
         label_mode=label_mode,
         transform=val_transform,
         image_size=image_size,
+        num_classes=num_classes,
     )
 
     n_samples = len(train_dataset)

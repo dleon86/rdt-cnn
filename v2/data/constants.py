@@ -27,6 +27,10 @@ CLASS_NAMES = [
 NUM_DILUTION_CLASSES = 12
 NUM_ALL_CLASSES = 13
 
+# Access Bio dataset uses only the first 6 dilution levels
+CONCENTRATION_MAP_6CLASS = {k: v for k, v in CONCENTRATION_MAP.items() if k <= 5}
+NUM_DILUTION_CLASSES_6 = 6
+
 def dilution_to_log2(dilution_idx):
     """Convert dilution index to log2(concentration + epsilon)."""
     conc = CONCENTRATION_MAP.get(dilution_idx, 0.0)
