@@ -36,6 +36,8 @@ def parse_args():
                         help="Device to train on (default: auto-detect)")
     parser.add_argument("--no-wandb", action="store_true",
                         help="Disable Weights & Biases logging")
+    parser.add_argument("--start-fold", type=int, default=1,
+                        help="1-indexed fold to start from (skip earlier folds)")
     return parser.parse_args()
 
 
@@ -140,7 +142,11 @@ def main():
         skf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=seed)
         fold_splits = list(skf.split(trainval_indices, trainval_targets))
 
+    start_fold = args.start_fold - 1  # convert to 0-indexed
     for fold_idx, (fold_train_idx, fold_val_idx) in enumerate(fold_splits):
+        if fold_idx < start_fold:
+            print(f"Skipping fold {fold_idx + 1} (--start-fold={args.start_fold})")
+            continue
         print(f"\n{'='*60}")
         print(f"Fold {fold_idx + 1}/{n_folds}")
         print(f"{'='*60}")
