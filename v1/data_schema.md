@@ -1,7 +1,8 @@
 # v1 Dataset Schema
 
-The dataset is not in this repository. It was collected under a licensing
-agreement with Quidel and is available to researchers upon request.
+The dataset is not in this repository. It was collected under agreement with
+Audere (the project partner) using Quidel LFA strips, and is available to
+researchers upon request.
 
 ## aligned_dataset.csv
 
