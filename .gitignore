@@ -14,3 +14,16 @@ wandb_old_logs/
 models/
 *.pptx
 *.pdf
+!DanielLeon_RDTCNN_ResearchPoster.pdf
+
+# Model checkpoints (large binaries — regenerate via training)
+v2/results/*.pth
+
+# Python environments
+venv/
+
+# IDE
+.vscode/
+
+# v1 label CSVs (proprietary data)
+v1/*.csv
